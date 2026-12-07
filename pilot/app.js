@@ -1,0 +1,66 @@
+(()=>{'use strict';
+const $=id=>document.getElementById(id),F=EstoqueFIFO,L=EstoqueLegacy,key='estoque.admin.pilot.v1',money=x=>(x/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}),qty=x=>(x/1000).toLocaleString('pt-BR',{maximumFractionDigits:3}),v=id=>$(id).value,uid=()=>crypto.randomUUID();
+let model=null,persisted=null,locked=false,session=null,auth=null,cloudBusy=false,protocol=null;
+const msg=t=>$('message').textContent=t;
+const validate=x=>{if(x!==null)F.replay(x);return x};
+try{persisted=localStorage.getItem(key);if(persisted!==null){model=validate(JSON.parse(persisted));if(JSON.stringify(model)!==persisted)throw Error('Formato local não canônico.')}else{persisted='null';localStorage.setItem(key,persisted)}}catch(e){locked=true;msg('Piloto bloqueado: '+e.message)}
+const today=()=>{const t=new Date();return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0')};
+$('cutover').value=today();$('date').value=[today(),model?.cutover||'',model?.events?.at(-1)?.date||''].sort().pop();
+function numeric(id,factor){const raw=v(id);if(raw==='')throw Error('Preencha '+id+'.');const x=Number(raw),n=Math.round(x*factor);if(!Number.isSafeInteger(n)||Math.abs(x*factor-n)>0.00001||n<0)throw Error('Valor inválido: '+id);return n}
+function persist(next){if(locked||localStorage.getItem(key)!==persisted)throw Error('Outra aba alterou os dados; recarregue.');validate(next);const raw=JSON.stringify(next);localStorage.setItem(key,raw);if(localStorage.getItem(key)!==raw)throw Error('Gravação não confirmada.');persisted=raw;model=next;render()}
+function run(c){try{if(!connected()||!model||cloudBusy||session?.state().busy)throw Error('Acesse a conta administrativa e importe o histórico antes de operar.');persist(F.apply(model,{id:uid(),date:v('date'),...c}));session?.changed();msg('Operação salva localmente no piloto.')}catch(e){msg(e.message)}}
+function row(target,a){const tr=document.createElement('tr');for(const x of a){const td=document.createElement('td');if(typeof x==='object')td.append(x);else td.textContent=x;tr.append(td)}$(target).append(tr)}
+function button(label,fn){const b=document.createElement('button');b.textContent=label;b.className='secondary';b.onclick=fn;return b}
+function render(){refresh();if(!connected()||!model){for(const id of ['kpis','products','product','lots','moves','reimbursements','quarantine'])$(id).replaceChildren();return}const r=F.replay(model),name=id=>r.products.find(p=>p.id===id)?.name||'Produto não identificado';
+$('kpis').replaceChildren();for(const [label,val] of [['Produtos ativos',String(r.products.filter(x=>x.active).length)],['Valor em estoque',money(r.balances.reduce((n,x)=>n+x.cost,0))],['Abaixo do mínimo',String(r.products.filter(p=>p.active&&(r.balances.find(b=>b.productId===p.id)?.quantity||0)<p.min).length)],['Reembolsos pendentes',money([...r.reimbursements,...r.legacyReimbursements].filter(x=>x.status==='PENDENTE').reduce((n,x)=>n+x.cost,0))],['Lotes em conferência',String(r.quarantine.length)]]){const b=document.createElement('div');b.className='kpi';b.textContent=label;const strong=document.createElement('strong');strong.textContent=val;b.append(strong);$('kpis').append(b)}
+$('products').replaceChildren();const query=v('search').toLowerCase();for(const p of r.products){const b=r.balances.find(x=>x.productId===p.id);if(![p.name,p.category,p.barcode].join(' ').toLowerCase().includes(query))continue;if(v('filter')==='active'&&!p.active||v('filter')==='low'&&(!p.active||b.quantity>=p.min))continue;row('products',[p.name,p.category,p.unit,qty(b.quantity),qty(p.min),qty(p.ideal),money(b.cost),button(p.active?'Inativar':'Reativar',()=>{if(confirm('Alterar situação deste produto?'))run({type:'status',productId:p.id,active:!p.active})})])}
+const old=v('product');$('product').replaceChildren();for(const p of r.products.filter(x=>x.active)){const o=document.createElement('option');o.value=p.id;o.textContent=p.name;$('product').append(o)}if(r.products.some(p=>p.active&&p.id===old))$('product').value=old;
+$('lots').replaceChildren();for(const x of r.lots.filter(x=>x.remaining>0))row('lots',[name(x.productId),qty(x.remaining),money(x.unitCents)]);
+$('moves').replaceChildren();for(const x of [...r.moves].reverse())row('moves',[x.date,x.type+(x.purpose?' / '+({BUSINESS:'Barraca',PERSONAL:'Pessoal',REIMBURSABLE:'Reembolsável'}[x.purpose]):''),name(x.productId),qty(x.quantity),money(x.cost),x.actor]);
+$('reimbursements').replaceChildren();const groups=new Map();for(const x of r.legacyReimbursements){if(!groups.has(x.groupId))groups.set(x.groupId,[]);groups.get(x.groupId).push(x)}for(const [group,items] of groups){const pending=items.filter(x=>x.status==='PENDENTE');row('reimbursements',['Histórico',items[0].date,items[0].actor,String(items.length),money(items.reduce((n,x)=>n+x.cost,0)),pending.length?'Pendente':'Pago',pending.length?button('Quitar grupo',()=>{if(confirm('Confirmar quitação no piloto?'))run({type:'settleLegacyGroup',groupId:group,actor:v('actor')})}):'—'])}
+for(const x of r.reimbursements)row('reimbursements',['Novo',x.date,x.actor,name(x.productId),money(x.cost),x.status,x.status==='PENDENTE'?button('Quitar',()=>{if(confirm('Confirmar quitação no piloto?'))run({type:'settle',reimbursementId:x.id})}):'—']);
+$('quarantine').replaceChildren();for(const x of r.quarantine)row('quarantine',[x.id,qty(x.remaining),money(Math.round(x.remaining*x.unitCents/1000))]);}
+function bind(id,f){$(id).onclick=()=>{try{f()}catch(e){msg(e.message)}}}
+bind('add',()=>run({type:'product',productId:uid(),name:v('name'),unit:v('unit'),category:v('category'),barcode:v('barcode'),min:numeric('min',1000),ideal:numeric('ideal',1000)}));
+bind('entry',()=>run({type:'entry',productId:v('product'),lotId:uid(),quantity:numeric('quantity',1000),unitCents:numeric('price',100),actor:v('actor')}));
+bind('exit',()=>run({type:'exit',productId:v('product'),quantity:numeric('quantity',1000),purpose:v('purpose'),actor:v('actor')}));
+function connected(){try{return !!auth?.getAccount()&&localStorage.getItem(key+'.cloudAccount')===auth.getAccount()&&!locked&&navigator.onLine!==false}catch{return false}}
+function refresh(info){
+ const ready=connected(),busy=cloudBusy||!!session?.state().busy||!!auth?.status().busy,active=ready&&!!session?.state().auto;
+ for(const id of ['googleHome','googleSettings']){const e=$(id);e.textContent=ready?'Conectado ao Google':'Conectar ao Google';e.className='secondary '+(ready?'on':'off');e.disabled=!auth||!window.google?.accounts?.oauth2||busy||locked||navigator.onLine===false}
+ $('cloudAuto').className='secondary '+(active?'on':'off');$('cloudAuto').textContent=active?'Envio automático ativo':'Ativar envio automático';
+ for(const id of ['cloudSend','cloudAuto','backup'])$(id).disabled=!ready||busy||!model;
+ $('cloudRestore').disabled=!ready||busy;$('cloudDisconnect').disabled=!auth?.getToken()||busy;$('beforeBackup').disabled=!ready||busy||!localStorage.getItem(key+'.beforeRestore');$('localImport').disabled=!ready||busy;$('archiveImport').disabled=!ready||busy||!!model;$('archiveFile').disabled=!ready||busy||!!model;
+ $('operations').hidden=!ready||!model;$('migrationStatus').textContent=ready&&model?model.archive.counts.products+' produtos, '+model.archive.counts.lots+' lotes, '+model.archive.counts.movements+' movimentos e '+model.archive.counts.reimbursements+' reembolsos preservados. Transição: '+model.cutover+'.':'Importe ou restaure o histórico após conectar a conta administrativa.';
+ if(info?.msg)$('cloudStatus').textContent=info.msg;
+}
+async function withUi(fn){if(locked||cloudBusy||session?.state().busy){msg('Operação bloqueada.');return}cloudBusy=true;refresh();try{await fn()}catch(e){msg(e.message);$('cloudStatus').textContent=e.message}finally{cloudBusy=false;render()}}
+function download(raw,name){const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+async function file(id){const f=$(id).files[0];if(!f)throw Error('Selecione um JSON.');if(f.size>5*1024*1024)throw Error('Arquivo grande demais.');return JSON.parse(await f.text())}
+$('archiveImport').onclick=()=>withUi(async()=>{if(!connected()||model)throw Error('Importação indisponível.');const tables=await file('archiveFile'),archive=L.importArchive(tables),next=F.empty(archive,v('cutover'));F.replay(next);if(!archive.counts.products)throw Error('Arquivo sem produtos.');if(!confirm('Importar '+archive.counts.products+' produtos e '+archive.counts.lots+' lotes? '+archive.quarantine.length+' lote(s) ficarão em conferência. A planilha original permanecerá intacta.'))return;if(!connected())throw Error('Conta desconectada.');persist(next);$('date').value=[today(),next.cutover].sort().pop();$('archiveFile').value='';msg('Histórico importado no piloto. Confira antes do envio.')});
+bind('backup',()=>{if(!connected()||!model)throw Error('Backup indisponível.');download(JSON.stringify({format:'estoque-admin-pilot-v1',state:model},null,2),'estoque-backup-local.json')});
+bind('beforeBackup',()=>{if(!connected())throw Error('Conecte a conta.');const raw=localStorage.getItem(key+'.beforeRestore');if(!raw)throw Error('Cópia indisponível.');download(JSON.stringify({format:'estoque-admin-pilot-v1',state:JSON.parse(raw)},null,2),'estoque-antes-restauracao.json')});
+$('localImport').onchange=()=>withUi(async()=>{try{if(!connected())throw Error('Conecte a conta.');const b=await file('localImport');if(b.format!=='estoque-admin-pilot-v1'||!b.state)throw Error('Backup incompatível.');F.replay(b.state);if(!confirm('Restaurar backup local, preservando a versão atual?'))return;if(!connected())throw Error('Conta desconectada.');session.stop('Automático pausado após restauração local.');localStorage.setItem(key+'.beforeRestore',persisted);if(localStorage.getItem(key+'.beforeRestore')!==persisted)throw Error('Cópia anterior não confirmada.');persist(b.state);msg('Backup local restaurado. Confira o Drive antes de enviar.')}finally{$('localImport').value=''}});
+function initCloud(){
+ const cfg=globalThis.EstoqueConfig;if(!cfg?.clientId||!cfg?.origin||!cfg?.enabled){$('cloudStatus').textContent='Piloto administrativo bloqueado até configurar OAuth e autorizar a etapa de testes.';refresh();return}
+ try{
+  const hash=async t=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t))),x=>x.toString(16).padStart(2,'0')).join('');
+  auth=EstoqueGoogleAuth.create({clientId:cfg.clientId,origin:cfg.origin,notify:()=>refresh()});
+  const remote=EstoqueDrive.create({getToken:()=>auth.getToken(),getAccount:()=>auth.getAccount()});
+  protocol=EstoqueSync.create({remote,hash,validate:x=>{if(!x)throw Error('Backup sem estoque.');F.replay(x);return x}});
+  session=EstoqueCloudSession.create({storage:localStorage,key,readState:()=>model,replaceState:persist,validate,protocol,hash,getAccount:()=>auth.getAccount(),confirmAction:async t=>confirm(t),notify:refresh});
+  const connect=()=>withUi(async()=>{session.stop();try{await auth.connect({identify:remote.identify,approve:async a=>{const pin=localStorage.getItem(key+'.cloudAccount');if(pin&&pin!==a.id)throw Error('Conta diferente da vinculada.');return !!pin||confirm('Vincular conta administrativa '+a.email+'?')}});await session.bind();await protocol.head();if(session.wantsAuto()&&model)await session.enable();else $('cloudStatus').textContent='Conectado. Importe ou restaure o estoque antes de operar.'}catch(e){auth.disconnect();session.stop();throw e}});
+  for(const id of ['googleHome','googleSettings'])$(id).onclick=()=>connected()?$('cloudStatus').scrollIntoView({block:'center'}):connect();
+  $('cloudSend').onclick=()=>withUi(async()=>{if(!model)throw Error('Importe o histórico.');await session.send();if(session.wantsAuto())await session.enable()});
+  $('cloudRestore').onclick=()=>withUi(async()=>{await session.restore();if(session.wantsAuto())await session.enable()});
+  $('cloudAuto').onclick=()=>withUi(async()=>{if(session.state().auto)session.disable();else await session.enable()});
+  $('cloudDisconnect').onclick=()=>{session.stop('Conexão encerrada.');auth.disconnect();render()};
+  const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;script.onload=()=>{$('cloudStatus').textContent='Conecte a conta administrativa.';refresh()};script.onerror=()=>{$('cloudStatus').textContent='Autorização Google não carregada.';refresh()};document.head.append(script);
+  setInterval(()=>{if(!auth.getAccount()){if(session.state().auto)session.stop('Autorização expirada.');render()}else refresh()},10000);
+ }catch(e){auth=null;session=null;protocol=null;$('cloudStatus').textContent=e.message}refresh();
+}
+$('search').oninput=render;$('filter').onchange=render;
+window.addEventListener('storage',e=>{if(e.key===null||e.key===key||e.key===key+'.cloudBase'||e.key===key+'.cloudAccount'){locked=true;session?.invalidate();msg('Outra aba alterou os dados. Recarregue.');render()}});
+window.addEventListener('offline',()=>{session?.stop('Sem internet.');render()});window.addEventListener('online',render);
+try{initCloud();render()}catch(e){locked=true;msg(e.message)}
+})();
