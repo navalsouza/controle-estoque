@@ -1,0 +1,52 @@
+/* Motor FIFO por operações imutáveis. Quantidade em milésimos, custo em centavos.
+ * O histórico original é somente leitura; lote em quarentena nunca é consumido.
+ */
+(function(root){'use strict';
+const check=(v,m)=>{if(!v)throw Error(m)},clone=x=>JSON.parse(JSON.stringify(x));
+const id=x=>{check(typeof x==='string'&&/^[A-Za-z0-9_-]{1,160}$/.test(x),'Identificador inválido.');return x};
+const positive=x=>{check(Number.isSafeInteger(x)&&x>0,'Quantidade ou valor inválido.');return x};
+const nonnegative=x=>{check(Number.isSafeInteger(x)&&x>=0,'Número inválido.');return x};
+const date=x=>{check(typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x),'Data inválida.');const d=new Date(x+'T00:00:00Z');check(Number.isFinite(+d)&&d.toISOString().slice(0,10)===x,'Data inválida.');return x};
+const serial=d=>Date.parse(d+'T00:00:00Z')/86400000+25569;
+const value=(q,p)=>{check(Number.isSafeInteger(q*p),'Custo excede precisão.');return Math.round(q*p/1000)};
+const text=(x,n=120)=>{check(typeof x==='string'&&x.trim()&&x.length<=n,'Descrição inválida.');return x.trim()};
+function empty(archive,cutover){check(archive?.schema==='estoque-legacy-v1','Arquivo histórico obrigatório.');const rebuilt=root.EstoqueLegacy.importArchive(archive.raw);check(JSON.stringify(rebuilt)===JSON.stringify(archive),'Arquivo histórico não confere.');date(cutover);const limit=serial(cutover);check(!archive.lots.concat(archive.quarantine).some(x=>x.createdSerial>=limit),'Transição sobrepõe lotes históricos.');const last=archive.raw.Movimentacoes.slice(1).filter(r=>r[0]).map(r=>r[1]);check(last.every(x=>typeof x==='number'&&x<limit),'Transição sobrepõe movimentos históricos.');return {schema:1,archive:clone(archive),cutover,events:[]}}
+function replay(s){
+ check(s?.schema===1&&Array.isArray(s.events)&&s.events.length<=100000,'Estado inválido.');
+ const base=empty(s.archive,s.cutover),products=clone(base.archive.products),lots=clone(base.archive.lots),moves=[],reimbursements=[],seen=new Set();
+ const getProduct=k=>{const p=products.find(x=>x.id===k);check(p&&p.active,'Produto inexistente ou inativo.');return p};
+ let previous=s.cutover;
+ for(const c of s.events){
+  id(c.id);check(!seen.has(c.id),'Operação duplicada.');seen.add(c.id);date(c.date);check(c.date>=previous,'Operação anterior à última data registrada.');previous=c.date;
+  if(c.type==='product'){
+   id(c.productId);check(!products.some(x=>x.id===c.productId),'Produto já cadastrado.');
+   products.push({id:c.productId,name:text(c.name),unit:text(c.unit),active:true,min:nonnegative(c.min??0),ideal:nonnegative(c.ideal??0),category:String(c.category??'').slice(0,120),barcode:String(c.barcode??'').slice(0,80)});continue;
+  }
+  if(c.type==='status'){
+   const p=products.find(x=>x.id===c.productId);check(p&&typeof c.active==='boolean','Produto inválido.');p.active=c.active;continue;
+  }
+  if(c.type==='settle'){
+   const r=reimbursements.find(x=>x.id===c.reimbursementId);check(r&&r.status==='PENDENTE','Reembolso inexistente ou já pago.');r.status='PAGO';r.paidDate=c.date;continue;
+  }
+  const p=getProduct(c.productId),q=positive(c.quantity),actor=text(c.actor);
+  if(c.type==='entry'){
+   id(c.lotId);check(!lots.concat(base.archive.quarantine).some(x=>x.id===c.lotId),'Lote já existente.');const price=nonnegative(c.unitCents);
+   lots.push({id:c.lotId,productId:p.id,initial:q,remaining:q,unitCents:price,createdSerial:serial(c.date)});
+   moves.push({id:c.id,date:c.date,type:'ENTRADA',productId:p.id,quantity:q,cost:value(q,price),actor});
+  }else if(c.type==='exit'){
+   check(['BUSINESS','REIMBURSABLE','PERSONAL'].includes(c.purpose),'Finalidade inválida.');
+   const available=lots.filter(x=>x.productId===p.id&&x.remaining>0).sort((a,b)=>a.createdSerial-b.createdSerial);
+   check(available.reduce((n,x)=>n+x.remaining,0)>=q,'Estoque insuficiente.');
+   let rem=q,numerator=0;const portions=[];
+   for(const l of available){if(!rem)break;const take=Math.min(rem,l.remaining);check(Number.isSafeInteger(take*l.unitCents)&&Number.isSafeInteger(numerator+take*l.unitCents),'Custo excede precisão.');numerator+=take*l.unitCents;l.remaining-=take;rem-=take;portions.push({lotId:l.id,quantity:take,unitCents:l.unitCents})}
+   const cost=Math.round(numerator/1000);
+   moves.push({id:c.id,date:c.date,type:'SAIDA',productId:p.id,quantity:q,cost,actor,purpose:c.purpose,portions});
+   if(c.purpose==='REIMBURSABLE')reimbursements.push({id:c.id,movementId:c.id,date:c.date,productId:p.id,quantity:q,cost,actor,status:'PENDENTE'});
+  }else throw Error('Operação desconhecida.');
+ }
+ return {products,lots,moves,reimbursements,quarantine:clone(base.archive.quarantine),balances:products.map(p=>{const a=lots.filter(l=>l.productId===p.id);return {productId:p.id,quantity:a.reduce((n,l)=>n+l.remaining,0),cost:Math.round(a.reduce((n,l)=>n+l.remaining*l.unitCents/1000,0))}})};
+}
+function apply(s,c){replay(s);const prev=s.events.find(e=>e.id===c.id);if(prev){check(JSON.stringify(prev)===JSON.stringify(c),'ID de operação já utilizado com conteúdo diferente.');return clone(s)}const next={...clone(s),events:[...clone(s.events),clone(c)]};replay(next);return next}
+function report(s,from,to){date(from);date(to);check(from<=to,'Período inválido.');const r=replay(s),within=x=>x.date>=from&&x.date<=to,m=r.moves.filter(within);const sum=a=>a.reduce((n,x)=>n+x.cost,0);return {purchases:sum(m.filter(x=>x.type==='ENTRADA')),businessConsumption:sum(m.filter(x=>x.type==='SAIDA'&&x.purpose==='BUSINESS')),reimbursableConsumption:sum(m.filter(x=>x.purpose==='REIMBURSABLE')),personalConsumption:sum(m.filter(x=>x.purpose==='PERSONAL')),reimbursementsReceived:sum(r.reimbursements.filter(x=>x.paidDate&&x.paidDate>=from&&x.paidDate<=to)),pendingNewReimbursements:sum(r.reimbursements.filter(x=>x.date<=to&&(!x.paidDate||x.paidDate>to))),historicalReimbursementsSeparate:true}}
+root.EstoqueFIFO={empty,replay,apply,report};
+})(globalThis);
