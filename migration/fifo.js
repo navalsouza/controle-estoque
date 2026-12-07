@@ -11,9 +11,21 @@ const serial=d=>Date.parse(d+'T00:00:00Z')/86400000+25569;
 const value=(q,p)=>{check(Number.isSafeInteger(q*p),'Custo excede precisão.');return Math.round(q*p/1000)};
 const text=(x,n=120)=>{check(typeof x==='string'&&x.trim()&&x.length<=n,'Descrição inválida.');return x.trim()};
 function empty(archive,cutover){check(archive?.schema==='estoque-legacy-v1','Arquivo histórico obrigatório.');const rebuilt=root.EstoqueLegacy.importArchive(archive.raw);check(JSON.stringify(rebuilt)===JSON.stringify(archive),'Arquivo histórico não confere.');date(cutover);const limit=serial(cutover);check(!archive.lots.concat(archive.quarantine).some(x=>x.createdSerial>=limit),'Transição sobrepõe lotes históricos.');const last=archive.raw.Movimentacoes.slice(1).filter(r=>r[0]).map(r=>r[1]);check(last.every(x=>typeof x==='number'&&x<limit),'Transição sobrepõe movimentos históricos.');return {schema:1,archive:clone(archive),cutover,events:[]}}
+function historicalReimbursements(archive){
+ const seen=new Set(),out=[];
+ for(const a of archive.raw.Reembolsos.slice(1).filter(r=>r[0])){
+  const key=String(a[0]),group=String(a[1]||a[0]),status=String(a[10]||'PENDENTE').toUpperCase();
+  check(!seen.has(key)&&['PENDENTE','PAGO'].includes(status),'Reembolso histórico incompatível.');seen.add(key);
+  const cost=Math.round(a[9]*100);check(typeof a[9]==='number'&&Number.isSafeInteger(cost)&&cost>=0&&Math.abs(a[9]*100-cost)<0.00001,'Valor histórico inválido.');
+  check(typeof a[2]==='number'&&Number.isFinite(a[2]),'Data histórica inválida.');
+  const day=v=>{check(typeof v==='number'&&Number.isFinite(v)&&v>0&&v<100000,'Data de reembolso inválida.');return new Date((Math.floor(v)-25569)*86400000).toISOString().slice(0,10)};
+  out.push({id:key,groupId:group,movementId:String(a[13]||''),date:day(a[2]),productId:String(a[4]),actor:String(a[3]),cost,status,legacy:true,paidDate:status==='PAGO'?day(a[11]):null,settlementDate:null});
+ }
+ return out;
+}
 function replay(s){
  check(s?.schema===1&&Array.isArray(s.events)&&s.events.length<=100000,'Estado inválido.');
- const base=empty(s.archive,s.cutover),products=clone(base.archive.products),lots=clone(base.archive.lots),moves=[],reimbursements=[],seen=new Set();
+ const base=empty(s.archive,s.cutover),products=clone(base.archive.products),lots=clone(base.archive.lots),moves=[],reimbursements=[],legacyReimbursements=historicalReimbursements(base.archive),seen=new Set();
  const getProduct=k=>{const p=products.find(x=>x.id===k);check(p&&p.active,'Produto inexistente ou inativo.');return p};
  let previous=s.cutover;
  for(const c of s.events){
@@ -24,6 +36,12 @@ function replay(s){
   }
   if(c.type==='status'){
    const p=products.find(x=>x.id===c.productId);check(p&&typeof c.active==='boolean','Produto inválido.');p.active=c.active;continue;
+  }
+  if(c.type==='settleLegacyGroup'){
+   const group=String(c.groupId||'');const actor=text(c.actor);const due=legacyReimbursements.filter(x=>x.groupId===group&&x.status==='PENDENTE');
+   check(group&&due.length,'Grupo histórico inexistente ou já pago.');
+   check(due.every(x=>c.date>=x.date),'Pagamento anterior ao reembolso.');
+   for(const x of due){x.status='PAGO';x.paidDate=c.date;x.settlementDate=c.date;x.settledBy=actor;}continue;
   }
   if(c.type==='settle'){
    const r=reimbursements.find(x=>x.id===c.reimbursementId);check(r&&r.status==='PENDENTE','Reembolso inexistente ou já pago.');r.status='PAGO';r.paidDate=c.date;continue;
@@ -44,9 +62,9 @@ function replay(s){
    if(c.purpose==='REIMBURSABLE')reimbursements.push({id:c.id,movementId:c.id,date:c.date,productId:p.id,quantity:q,cost,actor,status:'PENDENTE'});
   }else throw Error('Operação desconhecida.');
  }
- return {products,lots,moves,reimbursements,quarantine:clone(base.archive.quarantine),balances:products.map(p=>{const a=lots.filter(l=>l.productId===p.id);return {productId:p.id,quantity:a.reduce((n,l)=>n+l.remaining,0),cost:Math.round(a.reduce((n,l)=>n+l.remaining*l.unitCents/1000,0))}})};
+ return {products,lots,moves,reimbursements,legacyReimbursements,quarantine:clone(base.archive.quarantine),balances:products.map(p=>{const a=lots.filter(l=>l.productId===p.id);return {productId:p.id,quantity:a.reduce((n,l)=>n+l.remaining,0),cost:Math.round(a.reduce((n,l)=>n+l.remaining*l.unitCents/1000,0))}})};
 }
 function apply(s,c){replay(s);const prev=s.events.find(e=>e.id===c.id);if(prev){check(JSON.stringify(prev)===JSON.stringify(c),'ID de operação já utilizado com conteúdo diferente.');return clone(s)}const next={...clone(s),events:[...clone(s.events),clone(c)]};replay(next);return next}
-function report(s,from,to){date(from);date(to);check(from<=to,'Período inválido.');const r=replay(s),within=x=>x.date>=from&&x.date<=to,m=r.moves.filter(within);const sum=a=>a.reduce((n,x)=>n+x.cost,0);return {purchases:sum(m.filter(x=>x.type==='ENTRADA')),businessConsumption:sum(m.filter(x=>x.type==='SAIDA'&&x.purpose==='BUSINESS')),reimbursableConsumption:sum(m.filter(x=>x.purpose==='REIMBURSABLE')),personalConsumption:sum(m.filter(x=>x.purpose==='PERSONAL')),reimbursementsReceived:sum(r.reimbursements.filter(x=>x.paidDate&&x.paidDate>=from&&x.paidDate<=to)),pendingNewReimbursements:sum(r.reimbursements.filter(x=>x.date<=to&&(!x.paidDate||x.paidDate>to))),historicalReimbursementsSeparate:true}}
+function report(s,from,to){date(from);date(to);check(from<=to,'Período inválido.');const r=replay(s),within=x=>x.date>=from&&x.date<=to,m=r.moves.filter(within);const sum=a=>a.reduce((n,x)=>n+x.cost,0);return {purchases:sum(m.filter(x=>x.type==='ENTRADA')),businessConsumption:sum(m.filter(x=>x.type==='SAIDA'&&x.purpose==='BUSINESS')),reimbursableConsumption:sum(m.filter(x=>x.purpose==='REIMBURSABLE')),personalConsumption:sum(m.filter(x=>x.purpose==='PERSONAL')),reimbursementsReceived:sum(r.reimbursements.filter(x=>x.paidDate&&x.paidDate>=from&&x.paidDate<=to)),pendingNewReimbursements:sum(r.reimbursements.filter(x=>x.date<=to&&(!x.paidDate||x.paidDate>to))),legacyReimbursementsReceived:sum(r.legacyReimbursements.filter(x=>x.settlementDate&&x.settlementDate>=from&&x.settlementDate<=to)),pendingLegacyReimbursements:sum(r.legacyReimbursements.filter(x=>x.date<=to&&(!x.paidDate||x.paidDate>to))),historicalReimbursementsSeparate:true}}
 root.EstoqueFIFO={empty,replay,apply,report};
 })(globalThis);
