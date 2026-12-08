@@ -10,6 +10,7 @@ function create({db,principal,today}){
  const get=async s=>db.prepare('SELECT subject,username,role,active,reimbursable,permissions,revision FROM stock_users WHERE subject=?').bind(s).first();
  async function admin(){const r=await get(subject);check(r&&r.active===1&&r.role==='admin','Acesso administrativo necessário.');return r}
  async function execute(action,input={}){
+  if(['photoSetup','photoList','photoSave','photoBackup'].includes(action))return root.EstoquePhoto.create({db,principal,today,store,fixture}).execute(action,input);
   if(action==='identity'){const row=await get(subject);return {identity:'verified',subject,email:principal.email||null,profile:row?profileRow(row):null,operations:'disabled'}}
   if(action==='users'){await admin();const r=await db.prepare('SELECT subject,username,role,active,reimbursable,permissions,revision FROM stock_users ORDER BY username LIMIT 100').all();return {users:r.results.map(profileRow)}}
   if(action==='saveUser'){
