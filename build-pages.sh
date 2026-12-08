@@ -1,7 +1,8 @@
 #!/bin/sh
 set -eu
 mkdir -p dist/preview dist/pilot dist/migration dist/homologacao
-cp homologacao/index.html homologacao/app.js dist/homologacao/
+cp homologacao/index.html homologacao/app.js homologacao/sync.js homologacao/drive.js dist/homologacao/
+cp server/staging-fixture.js dist/homologacao/fixture.js
 cp preview/index.html preview/app.js dist/preview/
 cp pilot/index.html pilot/app.js pilot/config.js dist/pilot/
 for name in legacy fifo sync drive cloud-session google-auth; do cp "migration/$name.js" dist/migration/; done
