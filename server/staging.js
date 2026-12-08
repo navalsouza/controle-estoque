@@ -50,7 +50,7 @@ function create({db,principal,today}){
    const items=Array.from({length:2},()=>({productId:'p-homologacao',quantity:5000,unitCents:1000}));
    return root.EstoqueService.create({verifySession:async()=>principal,store:guarded,today}).execute('verified','shopping',{requestId:input.requestId,items});
   }
-  check(['home','stock','withdraw','withdrawBatch','history','reports','ownReimbursements','settle'].includes(action),'Ação indisponível na homologação.');
+  check(['home','stock','withdraw','withdrawBatch','history','reports','ownReimbursements','settle','productEdit'].includes(action),'Ação indisponível na homologação.');
   const guarded={lookupUser:store.lookupUser,read:async()=>{const x=await store.read();check(x,'Inicialize a base fictícia.');fixture.assertFiction(x.state);return x},commit:async x=>{fixture.assertFiction(x.next);return store.commit(x)}};
   const service=root.EstoqueService.create({verifySession:async()=>principal,store:guarded,today});
   if(action==='withdraw'){check(input.productId==='p-homologacao'&&input.quantity===1000,'Teste limitado a uma unidade fictícia.');}
@@ -59,6 +59,7 @@ function create({db,principal,today}){
    const item=input.items[0];check(item?.productId==='p-homologacao'&&Number.isSafeInteger(item.quantity)&&item.quantity>=1000&&item.quantity<=50000&&item.quantity%1000===0,'Selecione de 1 a 50 unidades fictícias.');
    input={requestId:input.requestId,items:Array.from({length:item.quantity/1000},()=>({productId:'p-homologacao',quantity:1000}))};
   }
+  if(action==='productEdit'){await admin();check(typeof input.expectedRevision==='number','Revisão obrigatória.');if(input.productId)check(typeof input.productId==='string','Produto inválido.');}
   if(action==='settle'){await admin();check(typeof input.reimbursementId==='string'&&!input.groupId,'Somente reembolso fictício novo.');return service.execute('verified','settle',{requestId:input.requestId,reimbursementId:input.reimbursementId})}
   if(action!=='withdraw'&&action!=='withdrawBatch')return service.execute('verified',action,input);
   // Retry only a confirmed CAS refusal, never ambiguous transport failures.
