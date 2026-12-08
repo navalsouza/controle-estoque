@@ -4,5 +4,7 @@ function classify(p){const q=p.quantity,m=p.min,i=p.ideal;if(q<=0)return 'faltan
 const normalize=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 function filter(products,query,status){const q=normalize(query);return products.filter(p=>[p.name,p.barcode,p.category].some(v=>normalize(v).includes(q))).filter(p=>status==='todos'||(status==='comprar'?['faltando','muito-baixo','baixo'].includes(classify(p)):classify(p)===status))}
 function groups(products){const m=new Map();for(const p of products){const c=String(p.category||'GERAL').trim()||'GERAL';if(!m.has(c))m.set(c,[]);m.get(c).push(p)}return [...m.entries()].sort((a,b)=>a[0].localeCompare(b[0],'pt-BR'))}
-root.EstoqueCatalog={labels,classify,filter,groups};
+function change(cart,products,id,delta){const p=products.find(x=>x.id===id&&x.active);if(!p||!Number.isSafeInteger(delta)||delta%1000!==0)throw Error('Produto ou quantidade inválida.');const next=new Map(cart),q=(next.get(id)||0)+delta;if(q<=0)next.delete(id);else{if(q>p.quantity||q>50000)throw Error('Quantidade acima do saldo ou limite de homologação.');next.set(id,q)}return next}
+function validateCart(cart,products){const items=Array.from(cart,([productId,quantity])=>({productId,quantity}));if(!items.length||items.length>1||items.some(x=>!Number.isSafeInteger(x.quantity)||x.quantity<1000||x.quantity>50000||x.quantity%1000||!products.some(p=>p.id===x.productId&&p.active&&p.quantity>=x.quantity)))throw Error('Confira as quantidades e o saldo atualizado.');return items}
+root.EstoqueCatalog={labels,classify,filter,groups,change,validateCart};
 })(globalThis);
