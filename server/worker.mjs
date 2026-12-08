@@ -17,7 +17,7 @@ export default {
    try{const r=await env.STOCK_DB.prepare('SELECT 1 AS ok').first();if(r?.ok!==1)throw Error('Database unavailable');return response(200,{status:'ok',database:'connected',mode:'homologacao',operations:'disabled'})}catch{return response(503,{status:'unavailable',mode:'homologacao',operations:'disabled'})}
   }
   // Read-only version probe. No token, identity or database record is exposed.
-  if(env.ENABLE_STOCK_API==='false'&&req.method==='GET'&&new URL(req.url).pathname==='/api/staging/status')return response(200,{status:'ok',version:'identity-diagnostic-v10',operations:'disabled'},req.headers.get('Origin')===env.APP_ORIGIN?env.APP_ORIGIN:undefined);
+  if(env.ENABLE_STOCK_API==='false'&&req.method==='GET'&&new URL(req.url).pathname==='/api/staging/status')return response(200,{status:'ok',version:'identity-diagnostic-v11',operations:'disabled'},req.headers.get('Origin')===env.APP_ORIGIN?env.APP_ORIGIN:undefined);
   // Isolated identity test: authenticates only, never enrolls users or writes inventory.
   if(env.ENABLE_STOCK_API==='false'&&env.GOOGLE_CLIENT_ID&&env.APP_ORIGIN&&new URL(req.url).pathname==='/api/staging/identity'){
    const origin=req.headers.get('Origin');if(origin!==env.APP_ORIGIN)return response(403,{error:'Origem não autorizada.'});
@@ -48,7 +48,7 @@ export default {
     const body=JSON.parse(raw);if(!body||typeof body.action!=='string'||(body.input!==undefined&&(!body.input||typeof body.input!=='object'||Array.isArray(body.input))))return response(400,{error:'Requisição inválida.'},origin);
     const today=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const get=k=>p.find(x=>x.type===k).value;return get('year')+'-'+get('month')+'-'+get('day')};
     return response(200,await EstoqueStaging.create({db:env.STOCK_DB,principal,today}).execute(body.action,body.input),origin);
-   }catch(e){return response(400,{error:'Operação de homologação recusada. Confira cadastro, permissão, saldo e revisão.'},origin)}
+   }catch(e){const allowed=['USER_ID_INVALID','USER_SELF','USER_PROFILE_INVALID','USER_ADMIN_PROTECTED','USER_ALREADY_EXISTS','USER_NAME_INVALID','USER_CONFLICT','USER_DB_ERROR'];return response(400,{error:'Operação de homologação recusada. Confira cadastro, permissão, saldo e revisão.',...(allowed.includes(e?.enrollmentCode)?{code:e.enrollmentCode}:{})},origin)}
   }
   if(env.ENABLE_STOCK_API!=='true'||!env.STOCK_DB||!env.GOOGLE_CLIENT_ID||!env.APP_ORIGIN)return response(503,{error:'API ainda não habilitada.'});
   const origin=req.headers.get('Origin');if(origin!==env.APP_ORIGIN)return response(403,{error:'Origem não autorizada.'});
