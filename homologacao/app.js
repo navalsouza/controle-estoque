@@ -22,7 +22,7 @@ async function callback(result){if(busy)return;reset();busy=true;const n=epoch;t
  }catch(e){if(n===epoch)show(e.message||'Falha de autenticação.','err')}finally{busy=false}}
 async function task(fn,where='testResult'){if(busy)return;busy=true;const n=epoch;$(where).textContent='Executando...';try{const msg=await fn();if(n===epoch)$(where).textContent=msg||'Concluído.'}catch(e){if(n===epoch)$(where).textContent=e.message||'Não confirmado.'}finally{busy=false}}
 $('refresh').onclick=()=>task(async()=>{setIdentity(await call('identity'));return 'Cadastro consultado.'});
-$('logout').onclick=()=>{reset();google.accounts.id.disableAutoSelect();show('Sessão encerrada. Entre com o Google novamente.')};
+$('logout').onclick=()=>{if(busy)return;reset();google.accounts.id.disableAutoSelect();show('Sessão encerrada. Entre com o Google novamente.')};
 $('copySubject').onclick=async()=>{if(!subject)return;try{await navigator.clipboard.writeText(subject);show('Identificador copiado. Compartilhe apenas com o administrador autorizado.','ok')}catch{show('Cópia não disponível. Use a autorização privada do proprietário.','err')}};
 $('copySql').onclick=async()=>{if(!$('adminSql').value)return;try{await navigator.clipboard.writeText($('adminSql').value);$('copyStatus').textContent='SQL copiado. Cole no console privado do D1.'}catch{$('adminSql').select();$('copyStatus').textContent='Pressione Ctrl+C para copiar.'}};
 async function balance(){const d=await call('stock'),p=d.products.find(x=>x.id==='p-homologacao');if(!p)throw Error('Produto fictício não encontrado.');$('stockResult').textContent=p.name+': '+p.quantity/1000+' unidade(s).';return p.quantity}
