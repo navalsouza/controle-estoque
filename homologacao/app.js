@@ -1,23 +1,39 @@
 (()=>{'use strict';
-const clientId='813189699634-20sv95g6mqmlhtf5ahv2pplunvql7svg.apps.googleusercontent.com',endpoint='https://controle-estoque-api-homologacao.cb-souza03.workers.dev/api/staging/identity',status=document.getElementById('status');
-const show=(message,kind='')=>{status.textContent=message;status.className=kind};
-let busy=false;
-const probe=endpoint.replace(/identity$/,'status');
-async function checkServer(){const r=await fetch(probe,{cache:'no-store',credentials:'omit',redirect:'error'});const d=await r.json();if(!r.ok||d.version!=='identity-diagnostic-v5'||d.operations!=='disabled')throw Error('Servidor ainda não está na versão de diagnóstico.');}
-async function checkRoute(){const r=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer diagnostic'},cache:'no-store',credentials:'omit',redirect:'error'});const d=await r.json();if(r.status!==401||d.code!=='TOKEN_REJECTED')throw Error('Rota de autenticação não confirmada (HTTP '+r.status+').');}
-async function callback(result){
- if(busy)return;busy=true;
- try{
-  if(typeof result?.credential!=='string'||!result.credential)throw Error('Credencial não recebida.');
-  show('Verificando comunicação com o servidor...');
-  try{await checkServer()}catch(e){throw Error('Etapa 1: servidor de diagnóstico indisponível ou versão ainda não publicada.')}
-  try{await checkRoute()}catch(e){throw Error('Etapa 2: comunicação com a rota de autenticação falhou (rede/CORS ou implantação).')}
-  show('Verificando identidade no servidor...');
-  const r=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+result.credential},cache:'no-store',credentials:'omit',redirect:'error'});
-  const data=await r.json();
-  if(!r.ok||data.identity!=='verified'||data.operations!=='disabled')throw Error('Etapa 3: servidor respondeu HTTP '+r.status+(data.code==='TOKEN_REJECTED'?' — credencial Google rejeitada. Código: '+(['FORMAT','KEYS_UNAVAILABLE','KEY_CERT_FORMAT','KEY_JSON','KEY_HTTP','KEY_NETWORK','KEY_NOT_FOUND','CRYPTO_ERROR','SIGNATURE','ISSUER_OR_AUDIENCE','TIME','VERIFIED_SUBJECT','VALIDATOR_ERROR'].includes(data.reason)?data.reason:'INDEFINIDO')+'.':'.'));
-  show('Identidade Google validada no servidor. Operações de estoque continuam bloqueadas.','ok');
- }catch(e){show('Teste não confirmado. '+(typeof e.message==='string'&&/^(Etapa [123]:|Credencial não recebida)/.test(e.message)?e.message:'Etapa 3: falha de comunicação ao verificar a identidade.'),'err')}finally{busy=false}
+const clientId='813189699634-20sv95g6mqmlhtf5ahv2pplunvql7svg.apps.googleusercontent.com',base='https://controle-estoque-api-homologacao.cb-souza03.workers.dev/api/staging/',$=id=>document.getElementById(id);
+let token=null,profile=null,users=[],subject=null,busy=false,epoch=0;
+const flags=['estoque','historico','compras','relatorios'],show=(m,k='')=>{$('status').textContent=m;$('status').className=k};
+function reset(){epoch++;token=null;profile=null;subject=null;users=[];for(const id of ['sessionActions','enrollment','profile','userAdmin','adminActions','stockActions'])$(id).hidden=true;for(const id of ['adminSql','target','displayName'])$(id).value='';for(const id of ['profileName','profileFlags','stockResult','testResult','userResult','copyStatus'])$(id).textContent='';$('userSelect').replaceChildren(new Option('Novo funcionário',''));$('target').disabled=false;$('displayName').disabled=false}
+async function call(action,input={},credential=token){if(!credential)throw Error('Entre novamente com o Google.');const r=await fetch(base+'session',{method:'POST',headers:{Authorization:'Bearer '+credential,'Content-Type':'application/json'},body:JSON.stringify({action,input}),cache:'no-store',credentials:'omit',redirect:'error'});if(r.status===401){if(token===credential){reset();show('Sessão expirada. Entre novamente.','err')}throw Error('Sessão inválida ou expirada.')}if(!r.ok)throw Error('Operação recusada pelo servidor (HTTP '+r.status+').');return r.json()}
+function setIdentity(d){
+ if(d.identity!=='verified'||d.operations!=='disabled'||!(/^[A-Za-z0-9_-]{1,80}$/).test(d.subject))throw Error('Identidade não confirmada.');
+ subject=d.subject;profile=d.profile;$('sessionActions').hidden=false;$('enrollment').hidden=!!profile;$('profile').hidden=!profile;$('userAdmin').hidden=true;$('adminActions').hidden=true;$('stockActions').hidden=true;
+ if(!profile){$('adminSql').value="INSERT INTO stock_users (subject,username,role,active,reimbursable,permissions,revision) SELECT '"+subject+"','Administrador de homologacao','admin',1,0,'{}',0 WHERE NOT EXISTS (SELECT 1 FROM stock_users WHERE role='admin') ON CONFLICT DO NOTHING;";show('Identidade Google validada. Falta vincular o perfil.','ok');return}
+ $('adminSql').value='';$('profileName').textContent=profile.username+' — '+(profile.role==='admin'?'Administrador':'Funcionário')+(profile.active?'':' (inativo)');
+ $('profileFlags').textContent=profile.role==='admin'?'Permissões administrativas de homologação.':flags.filter(f=>profile.permissions?.[f]===true).join(', ')||'Somente tela inicial.';
+ if(!profile.active){show('Perfil inativo. Nenhuma operação disponível.','err');return}
+ const admin=profile.role==='admin';$('adminActions').hidden=!admin;$('userAdmin').hidden=!admin;$('stockActions').hidden=!(admin||profile.permissions?.estoque||profile.permissions?.compras);
+ show('Identidade e perfil validados. Operações reais continuam bloqueadas.','ok')
 }
-const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;script.onload=()=>{try{google.accounts.id.initialize({client_id:clientId,callback,auto_select:false});google.accounts.id.renderButton(document.getElementById('googleButton'),{theme:'outline',size:'large',text:'signin_with'});show('Entre com o Google para verificar sua identidade.')}catch{show('Não foi possível iniciar a autenticação Google.','err')}};script.onerror=()=>show('Não foi possível carregar a autenticação Google.','err');document.head.append(script);
+async function callback(result){if(busy)return;reset();busy=true;const n=epoch;try{
+ if(typeof result?.credential!=='string'||!result.credential)throw Error('Credencial não recebida.');
+ show('Conferindo versão do servidor...');
+ const response=await fetch(base+'status',{cache:'no-store',credentials:'omit',redirect:'error'}),v=await response.json();if(!response.ok||v.version!=='identity-diagnostic-v6'||v.operations!=='disabled')throw Error('A versão V6 do servidor ainda não está disponível.');
+ const data=await call('identity',{},result.credential);if(n!==epoch)return;token=result.credential;setIdentity(data)
+ }catch(e){if(n===epoch)show(e.message||'Falha de autenticação.','err')}finally{busy=false}}
+async function task(fn,where='testResult'){if(busy)return;busy=true;const n=epoch;$(where).textContent='Executando...';try{const msg=await fn();if(n===epoch)$(where).textContent=msg||'Concluído.'}catch(e){if(n===epoch)$(where).textContent=e.message||'Não confirmado.'}finally{busy=false}}
+$('refresh').onclick=()=>task(async()=>{setIdentity(await call('identity'));return 'Cadastro consultado.'});
+$('logout').onclick=()=>{reset();google.accounts.id.disableAutoSelect();show('Sessão encerrada. Entre com o Google novamente.')};
+$('copySubject').onclick=async()=>{if(!subject)return;try{await navigator.clipboard.writeText(subject);show('Identificador copiado. Compartilhe apenas com o administrador autorizado.','ok')}catch{show('Cópia não disponível. Use a autorização privada do proprietário.','err')}};
+$('copySql').onclick=async()=>{if(!$('adminSql').value)return;try{await navigator.clipboard.writeText($('adminSql').value);$('copyStatus').textContent='SQL copiado. Cole no console privado do D1.'}catch{$('adminSql').select();$('copyStatus').textContent='Pressione Ctrl+C para copiar.'}};
+async function balance(){const d=await call('stock'),p=d.products.find(x=>x.id==='p-homologacao');if(!p)throw Error('Produto fictício não encontrado.');$('stockResult').textContent=p.name+': '+p.quantity/1000+' unidade(s).';return p.quantity}
+const withdraw=()=>call('withdraw',{requestId:crypto.randomUUID(),productId:'p-homologacao',quantity:1000});
+$('seed').onclick=()=>task(async()=>{const d=await call('seed');await balance();return d.existing?'Base fictícia já existente, preservada.':'Base fictícia criada.'});
+$('stock').onclick=()=>task(async()=>{await balance();return 'Saldo conferido.'});
+$('withdraw').onclick=()=>task(async()=>{await withdraw();await balance();return 'Retirada de teste registrada.'});
+$('concurrent').onclick=()=>task(async()=>{if(!confirm('Consumir somente as unidades fictícias disponíveis para testar concorrência?'))return 'Teste cancelado.';const before=await balance();if(before<=0)return 'Sem saldo fictício. O teste não pode ser repetido nesta base sem procedimento de reinicialização.';const results=await Promise.allSettled(Array.from({length:6},()=>withdraw()));const accepted=results.filter(x=>x.status==='fulfilled').length,after=await balance();return 'Antes: '+before/1000+'; aceitas: '+accepted+'; recusadas: '+(6-accepted)+'; depois: '+after/1000+'. '+(accepted>0&&after===before-accepted*1000&&after>=0&&accepted*1000<=before?'Consistência observada neste teste.':'Conferência inconclusiva; verifique operações simultâneas e o saldo.')});
+async function list(){const d=await call('users');users=d.users.filter(x=>x.role==='usuario');const el=$('userSelect');el.replaceChildren(new Option('Novo funcionário',''));for(const u of users)el.append(new Option(u.username+(u.active?'':' (inativo)'),u.subject));fill()}
+function fill(){const u=users.find(x=>x.subject===$('userSelect').value);$('target').value=u?.subject||'';$('target').disabled=!!u;$('displayName').value=u?.username||'';$('displayName').disabled=!!u;$('active').checked=u?.active??true;$('reimbursable').checked=u?.reimbursable??false;for(const f of flags)$(f).checked=u?.permissions?.[f]===true}
+$('userSelect').onchange=fill;$('listUsers').onclick=()=>task(async()=>{await list();return users.length+' perfil(is) de teste.'},'userResult');
+$('saveUser').onclick=()=>task(async()=>{const old=users.find(x=>x.subject===$('userSelect').value);await call('saveUser',{targetSubject:$('target').value.trim(),displayName:$('displayName').value,expectedRevision:old?.revision,active:$('active').checked,reimbursable:$('reimbursable').checked,flags:Object.fromEntries(flags.map(f=>[f,$(f).checked]))});await list();return 'Perfil salvo no banco de homologação.'},'userResult');
+const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;script.onload=()=>{try{google.accounts.id.initialize({client_id:clientId,callback,auto_select:false});google.accounts.id.renderButton($('googleButton'),{theme:'outline',size:'large',text:'signin_with'});show('Entre com o Google para verificar sua identidade.')}catch{show('Não foi possível iniciar a autenticação Google.','err')}};script.onerror=()=>show('Não foi possível carregar a autenticação Google.','err');document.head.append(script);
 })();
