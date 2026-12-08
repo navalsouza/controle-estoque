@@ -36,7 +36,7 @@ function standardKey(p){const n=norm(p?.name),c=norm(p?.category);
 }
 // Override comes from a future trusted private media adapter, keyed by immutable product ID.
 // No data URLs from untrusted records, remote URLs, persistence or upload accepted here.
-function choose(p,custom=null){const original=image(p);if(custom&&custom.productId===p?.id&&custom.verified===true&&typeof custom.src==='string'&&/^blob:https:\/\/[^/]+\/[A-Za-z0-9-]+$/.test(custom.src))return {src:custom.src,kind:'personalizada'};return original?{src:original,kind:'original'}:{src:standard[standardKey(p)],kind:'padrao'}}
+function choose(p,custom=null){const key=p?.imageKey,chosen=typeof key==='string'&&key!==''&&(Object.hasOwn(assets,key)?assets[key]:Object.hasOwn(standard,key)?standard[key]:null),original=image(p);if(custom&&custom.productId===p?.id&&custom.verified===true&&typeof custom.src==='string'&&/^blob:https:\/\/[^/]+\/[A-Za-z0-9-]+$/.test(custom.src))return {src:custom.src,kind:'personalizada'};return chosen?{src:chosen,kind:'biblioteca'}:original?{src:original,kind:'original'}:{src:standard[standardKey(p)],kind:'padrao'}}
 function gallery(){return [...Object.keys(assets).map(k=>({key:k,src:assets[k],kind:'original'})),...Object.keys(standard).map(k=>({key:k,src:standard[k],kind:'padrao'}))]}
 root.EstoqueImages={image,emoji,choose,standardKey,gallery,count:Object.keys(assets).length,standardCount:Object.keys(standard).length};
 
