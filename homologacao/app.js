@@ -3,7 +3,7 @@ const clientId='813189699634-20sv95g6mqmlhtf5ahv2pplunvql7svg.apps.googleusercon
 const show=(message,kind='')=>{status.textContent=message;status.className=kind};
 let busy=false;
 const probe=endpoint.replace(/identity$/,'status');
-async function checkServer(){const r=await fetch(probe,{cache:'no-store',credentials:'omit',redirect:'error'});const d=await r.json();if(!r.ok||d.version!=='identity-diagnostic-v4'||d.operations!=='disabled')throw Error('Servidor ainda não está na versão de diagnóstico.');}
+async function checkServer(){const r=await fetch(probe,{cache:'no-store',credentials:'omit',redirect:'error'});const d=await r.json();if(!r.ok||d.version!=='identity-diagnostic-v5'||d.operations!=='disabled')throw Error('Servidor ainda não está na versão de diagnóstico.');}
 async function checkRoute(){const r=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer diagnostic'},cache:'no-store',credentials:'omit',redirect:'error'});const d=await r.json();if(r.status!==401||d.code!=='TOKEN_REJECTED')throw Error('Rota de autenticação não confirmada (HTTP '+r.status+').');}
 async function callback(result){
  if(busy)return;busy=true;
