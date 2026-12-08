@@ -1,0 +1,30 @@
+// Carregar legacy.js, fifo.js, policy.js, service.js, d1-store.js, staging-fixture.js e staging.js antes do teste.
+(async()=>{
+const rows=new Map([['a',{subject:'a',username:'Administrador teste',role:'admin',active:1,reimbursable:0,permissions:'{}',revision:0}]]);let stock=null;
+const db={prepare(sql){const exec=(args=[])=>({
+first:async()=>sql.includes('FROM stock_state')?(stock?{...stock}:null):rows.get(args[0])||null,
+all:async()=>({results:[...rows.values()]}),
+run:async()=>{let changes=0;
+if(sql.startsWith('INSERT INTO stock_state')){const [payload,actor,rev]=args;if(!stock&&rows.get(actor)?.active===1&&rows.get(actor)?.revision===rev){stock={revision:0,payload};changes=1}}
+else if(sql.startsWith('INSERT INTO stock_users')){const [subject,username,active,reimbursable,permissions,actor,rev]=args;if(!rows.has(subject)&&rows.get(actor)?.active===1&&rows.get(actor)?.revision===rev){rows.set(subject,{subject,username,role:'usuario',active,reimbursable,permissions,revision:0});changes=1}}
+else if(sql.startsWith('UPDATE stock_users')){const [active,reimbursable,permissions,subject,rev,actor,ar]=args;const u=rows.get(subject);if(u?.revision===rev&&u.role==='usuario'&&rows.get(actor)?.revision===ar&&rows.get(actor)?.active===1){rows.set(subject,{...u,active,reimbursable,permissions,revision:rev+1});changes=1}}
+else if(sql.startsWith('UPDATE stock_state')){const [payload,rev,actor,ar]=args;if(stock?.revision===rev&&rows.get(actor)?.revision===ar&&rows.get(actor)?.active===1){stock={payload,revision:rev+1};changes=1}}
+else throw Error('unexpected SQL');
+return {success:true,meta:{changes}}
+}});return {...exec(),bind:(...args)=>exec(args)}}};
+const S=s=>EstoqueStaging.create({db,principal:{subject:s},today:()=>'2026-12-08'}),a=S('a'),u=S('u'),v=S('v'),deny=async(f)=>{try{await f();return false}catch{return true}};
+const anon=await u.execute('identity');
+const before=await deny(()=>u.execute('seed'));
+await a.execute('seed');const initial=await a.execute('stock');
+const spec={targetSubject:'u',displayName:'Operador fictício',active:true,reimbursable:true,flags:{estoque:true,historico:true}};
+await a.execute('saveUser',spec);const user=await u.execute('identity');
+const forbidden=await deny(()=>u.execute('users'))&&await deny(()=>u.execute('saveUser',{targetSubject:'v',displayName:'Outro',active:true,reimbursable:false,flags:{}}));
+const results=await Promise.allSettled(Array.from({length:6},(_,i)=>u.execute('withdraw',{requestId:'t'+i,productId:'p-homologacao',quantity:1000,actor:'admin',purpose:'BUSINESS'})));
+const accepted=results.filter(x=>x.status==='fulfilled').length,end=await a.execute('stock'),reim=await u.execute('ownReimbursements');
+const other=await deny(()=>v.execute('stock'));
+const denyReal=await deny(()=>u.execute('withdraw',{requestId:'real',productId:'real',quantity:1000}));
+await a.execute('saveUser',{...spec,active:false,expectedRevision:0});
+const inactive=await deny(()=>u.execute('stock')),stale=await deny(()=>a.execute('saveUser',{...spec,expectedRevision:0}));
+const saved=stock.payload;const invalid=JSON.parse(saved);invalid.archive.products[0].name='Real';stock={...stock,payload:JSON.stringify(invalid)};const fixtureGuard=await deny(()=>a.execute('stock'));stock={...stock,payload:saved};
+return {unlinked:anon.profile===null&&anon.subject==='u',noSeedWithoutAdmin:before,seed:initial.products[0].quantity===5000,userRole:user.profile.role==='usuario',adminOnly:forbidden,concurrent:accepted>=1&&accepted<=5&&end.products[0].quantity===5000-accepted*1000,ownReimbursement:reim.items.length===accepted,unknownDenied:other,denyReal,inactive,stale,fixtureGuard,backupDenied:await deny(()=>a.execute('backup'))};
+})().then(r=>{console.log(r);if(!Object.values(r).every(Boolean))throw Error('Teste falhou')});
