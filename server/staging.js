@@ -28,7 +28,15 @@ function create({db,principal,today}){
   const guarded={lookupUser:store.lookupUser,read:async()=>{const x=await store.read();check(x,'Inicialize a base fictícia.');fixture.assertFiction(x.state);return x},commit:async x=>{fixture.assertFiction(x.next);return store.commit(x)}};
   const service=root.EstoqueService.create({verifySession:async()=>principal,store:guarded,today});
   if(action==='withdraw'){check(input.productId==='p-homologacao'&&input.quantity===1000,'Teste limitado a uma unidade fictícia.');}
-  return service.execute('verified',action,input);
+  if(action!=='withdraw')return service.execute('verified',action,input);
+  // Retry only a confirmed CAS refusal, never ambiguous transport failures.
+  // Keep the same request ID, date and permissions throughout the attempt.
+  const day=today(),initial=await store.lookupUser(subject),authorized=JSON.stringify(root.EstoqueServerPolicy.authorize(initial,action));
+  const retryService=root.EstoqueService.create({verifySession:async()=>principal,store:guarded,today:()=>day});
+  for(let attempt=0;attempt<6;attempt++){
+   const current=await store.lookupUser(subject);check(JSON.stringify(root.EstoqueServerPolicy.authorize(current,action))===authorized,'Permissões alteradas; solicite novamente.');
+   try{return await retryService.execute('verified',action,input)}catch(e){if(e.code!=='STATE_CONFLICT'||attempt===5)throw e}
+  }
  }
  return {execute};
 }
