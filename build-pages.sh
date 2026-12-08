@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 mkdir -p dist/preview dist/pilot dist/migration dist/homologacao dist/interface
-cp interface/index.html interface/app.js interface/style.css interface/catalog.js dist/interface/
+cp interface/index.html interface/app.js interface/style.css interface/catalog.js interface/product-images.js interface/scanner.js interface/qr-teste.svg dist/interface/
 cp homologacao/index.html homologacao/app.js homologacao/sync.js homologacao/drive.js dist/homologacao/
 cp server/staging-fixture.js dist/homologacao/fixture.js
 cp preview/index.html preview/app.js dist/preview/
