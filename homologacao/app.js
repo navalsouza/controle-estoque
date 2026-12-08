@@ -12,7 +12,7 @@ function setIdentity(d){
  $('profileFlags').textContent=profile.role==='admin'?'Permissões administrativas de homologação.':flags.filter(f=>profile.permissions?.[f]===true).join(', ')||'Somente tela inicial.';
  if(!profile.active){show('Perfil inativo. Nenhuma operação disponível.','err');return}
  const admin=profile.role==='admin';$('adminActions').hidden=!admin;$('userAdmin').hidden=!admin;$('stockActions').hidden=!(admin||profile.permissions?.estoque||profile.permissions?.compras);
- show('Identidade e perfil validados. Operações reais continuam bloqueadas.','ok')
+ show('V7 — Identidade e perfil validados. Operações reais continuam bloqueadas.','ok')
 }
 async function callback(result){if(busy)return;reset();busy=true;const n=epoch;try{
  if(typeof result?.credential!=='string'||!result.credential)throw Error('Credencial não recebida.');
