@@ -1,0 +1,36 @@
+/* Staging only. Verified Google subject comes from the Worker, never from a request body. */
+(function(root){'use strict';
+const check=(v,m)=>{if(!v)throw Error(m)};
+const safeSubject=x=>{check(typeof x==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(x),'Identidade inválida.');return x};
+const flags=['estoque','historico','compras','relatorios'];
+const profileRow=r=>({subject:r.subject,username:r.username,role:r.role,active:r.active===1,reimbursable:r.reimbursable===1,permissions:JSON.parse(r.permissions),revision:r.revision});
+function create({db,principal,today}){
+ const subject=safeSubject(principal.subject),fixture=root.EstoqueStagingFixture,store=root.EstoqueD1Store.create(db);
+ const get=async s=>db.prepare('SELECT subject,username,role,active,reimbursable,permissions,revision FROM stock_users WHERE subject=?').bind(s).first();
+ async function admin(){const r=await get(subject);check(r&&r.active===1&&r.role==='admin','Acesso administrativo necessário.');return r}
+ async function execute(action,input={}){
+  if(action==='identity'){const row=await get(subject);return {identity:'verified',subject,profile:row?profileRow(row):null,operations:'disabled'}}
+  if(action==='users'){await admin();const r=await db.prepare('SELECT subject,username,role,active,reimbursable,permissions,revision FROM stock_users ORDER BY username LIMIT 100').all();return {users:r.results.map(profileRow)}}
+  if(action==='saveUser'){
+   const a=await admin(),target=safeSubject(input.targetSubject);check(target!==subject,'Não altere o próprio administrador nesta tela.');
+   const permissions=Object.fromEntries(flags.map(f=>[f,input.flags?.[f]===true]));if(permissions.compras)permissions.estoque=true;
+   check(typeof input.active==='boolean'&&typeof input.reimbursable==='boolean','Perfil inválido.');
+   const old=await get(target);let r;
+   if(old){check(old.role==='usuario'&&input.expectedRevision===old.revision,'Perfil protegido ou revisão desatualizada.');r=await db.prepare("UPDATE stock_users SET active=?,reimbursable=?,permissions=?,revision=revision+1 WHERE subject=? AND revision=? AND role='usuario' AND EXISTS(SELECT 1 FROM stock_users WHERE subject=? AND role='admin' AND active=1 AND revision=?)").bind(+input.active,+input.reimbursable,JSON.stringify(permissions),target,old.revision,subject,a.revision).run()}
+   else{check(typeof input.displayName==='string'&&input.displayName.trim().length>=2&&input.displayName.trim().length<=80,'Nome inválido.');r=await db.prepare("INSERT INTO stock_users(subject,username,role,active,reimbursable,permissions,revision) SELECT ?,?,'usuario',?,?,?,0 WHERE EXISTS(SELECT 1 FROM stock_users WHERE subject=? AND role='admin' AND active=1 AND revision=?) ON CONFLICT DO NOTHING").bind(target,input.displayName.trim(),+input.active,+input.reimbursable,JSON.stringify(permissions),subject,a.revision).run()}
+   check(r.success&&r.meta?.changes===1,'Cadastro não gravado. Confira nome, identidade e revisão.');return {ok:true}
+  }
+  if(action==='seed'){
+   const a=await admin();const existing=await store.read();if(existing){fixture.assertFiction(existing.state);return {ok:true,existing:true}}
+   const state=fixture.create();const r=await db.prepare("INSERT INTO stock_state(id,revision,payload) SELECT 1,0,? WHERE EXISTS(SELECT 1 FROM stock_users WHERE subject=? AND role='admin' AND active=1 AND revision=?) ON CONFLICT(id) DO NOTHING").bind(JSON.stringify(state),subject,a.revision).run();check(r.success,'Inicialização não concluída.');fixture.assertFiction((await store.read()).state);return {ok:true}
+  }
+  check(['home','stock','withdraw','history','ownReimbursements'].includes(action),'Ação indisponível na homologação.');
+  const guarded={lookupUser:store.lookupUser,read:async()=>{const x=await store.read();check(x,'Inicialize a base fictícia.');fixture.assertFiction(x.state);return x},commit:async x=>{fixture.assertFiction(x.next);return store.commit(x)}};
+  const service=root.EstoqueService.create({verifySession:async()=>principal,store:guarded,today});
+  if(action==='withdraw'){check(input.productId==='p-homologacao'&&input.quantity===1000,'Teste limitado a uma unidade fictícia.');}
+  return service.execute('verified',action,input);
+ }
+ return {execute};
+}
+root.EstoqueStaging={create};
+})(globalThis);
