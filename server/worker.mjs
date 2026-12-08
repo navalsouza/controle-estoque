@@ -17,7 +17,7 @@ export default {
    try{const r=await env.STOCK_DB.prepare('SELECT 1 AS ok').first();if(r?.ok!==1)throw Error('Database unavailable');return response(200,{status:'ok',database:'connected',mode:'homologacao',operations:'disabled'})}catch{return response(503,{status:'unavailable',mode:'homologacao',operations:'disabled'})}
   }
   // Read-only version probe. No token, identity or database record is exposed.
-  if(env.ENABLE_STOCK_API==='false'&&req.method==='GET'&&new URL(req.url).pathname==='/api/staging/status')return response(200,{status:'ok',version:'identity-diagnostic-v8',operations:'disabled'},req.headers.get('Origin')===env.APP_ORIGIN?env.APP_ORIGIN:undefined);
+  if(env.ENABLE_STOCK_API==='false'&&req.method==='GET'&&new URL(req.url).pathname==='/api/staging/status')return response(200,{status:'ok',version:'identity-diagnostic-v9',operations:'disabled'},req.headers.get('Origin')===env.APP_ORIGIN?env.APP_ORIGIN:undefined);
   // Isolated identity test: authenticates only, never enrolls users or writes inventory.
   if(env.ENABLE_STOCK_API==='false'&&env.GOOGLE_CLIENT_ID&&env.APP_ORIGIN&&new URL(req.url).pathname==='/api/staging/identity'){
    const origin=req.headers.get('Origin');if(origin!==env.APP_ORIGIN)return response(403,{error:'Origem não autorizada.'});
