@@ -18,3 +18,7 @@
 5. Validar permissões reais com contas separadas, recuperação, consistência e integração. Fazer transição única da fonte de verdade (não operar simultaneamente o piloto local e o banco D1). Não liberar operação real até aprovação.
 
 A API não está habilitada nem conectada ao histórico atual. O sistema antigo permanece referência.
+
+## Atualização V6 — 08/12/2026
+
+A captura do usuário confirma Worker, D1 e verificação de identidade Google V5 em ambiente real. V6 foi enviada ao GitHub: ENABLE_STOCK_API=false permanece; ENABLE_STAGING_API=true habilita apenas o fluxo separado de homologação com identidade verificada, cadastro inicial por SQL privado executado pelo proprietário e dados fictícios restritos. Nenhum administrador foi vinculado automaticamente. O primeiro administrador deve abrir /homologacao/, autenticar, copiar o SQL gerado e executar no console do banco dedicado. Depois atualizar cadastro, inicializar a base fictícia e testar retiradas. 13 verificações simuladas de staging aprovadas; 7 verificações simuladas da ponte de backup aprovadas. A ponte não foi incluída no build público nem conectada ao Drive. A migração real, autorização de contas distintas, concorrência real D1, integração operacional, política de limites e demais rotas continuam pendentes. O histórico real não deve entrar nesse banco de homologação.
