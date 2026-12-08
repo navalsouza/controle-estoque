@@ -14,17 +14,19 @@ export default {
   if(env.ENABLE_STOCK_API==='false'&&req.method==='GET'&&new URL(req.url).pathname==='/health'){
    try{const r=await env.STOCK_DB.prepare('SELECT 1 AS ok').first();if(r?.ok!==1)throw Error('Database unavailable');return response(200,{status:'ok',database:'connected',mode:'homologacao',operations:'disabled'})}catch{return response(503,{status:'unavailable',mode:'homologacao',operations:'disabled'})}
   }
+  // Read-only version probe. No token, identity or database record is exposed.
+  if(env.ENABLE_STOCK_API==='false'&&req.method==='GET'&&new URL(req.url).pathname==='/api/staging/status')return response(200,{status:'ok',version:'identity-diagnostic-v2',operations:'disabled'},req.headers.get('Origin')===env.APP_ORIGIN?env.APP_ORIGIN:undefined);
   // Isolated identity test: authenticates only, never enrolls users or writes inventory.
   if(env.ENABLE_STOCK_API==='false'&&env.GOOGLE_CLIENT_ID&&env.APP_ORIGIN&&new URL(req.url).pathname==='/api/staging/identity'){
    const origin=req.headers.get('Origin');if(origin!==env.APP_ORIGIN)return response(403,{error:'Origem não autorizada.'});
    if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'Authorization','Vary':'Origin','Cache-Control':'no-store'}});
    if(req.method!=='POST')return response(405,{error:'Método não permitido.'},origin);
-   const token=req.headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_.-]{1,8192})$/)?.[1];if(!token)return response(401,{error:'Autenticação necessária.'},origin);
+   const token=req.headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_.-]{1,8192})$/)?.[1];if(!token)return response(401,{error:'Autenticação necessária.',code:'TOKEN_MISSING'},origin);
    try{
     if(configuredClient!==env.GOOGLE_CLIENT_ID){identity=EstoqueGoogleIdentity.create({clientId:env.GOOGLE_CLIENT_ID});configuredClient=env.GOOGLE_CLIENT_ID}
     await identity.verify(token);
     return response(200,{status:'ok',identity:'verified',operations:'disabled'},origin);
-   }catch{return response(401,{error:'Identidade não validada.'},origin)}
+   }catch(e){return response(401,{error:'Identidade não validada.',code:'TOKEN_REJECTED'},origin)}
   }
   if(env.ENABLE_STOCK_API!=='true'||!env.STOCK_DB||!env.GOOGLE_CLIENT_ID||!env.APP_ORIGIN)return response(503,{error:'API ainda não habilitada.'});
   const origin=req.headers.get('Origin');if(origin!==env.APP_ORIGIN)return response(403,{error:'Origem não autorizada.'});
