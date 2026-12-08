@@ -32,10 +32,10 @@ function refresh(info){
  for(const id of ['googleHome','googleSettings']){const e=$(id);e.textContent=ready?'Conectado ao Google':'Conectar ao Google';e.className='secondary '+(ready?'on':'off');e.disabled=!auth||!window.google?.accounts?.oauth2||busy||locked||navigator.onLine===false}
  $('cloudAuto').className='secondary '+(active?'on':'off');$('cloudAuto').textContent=active?'Envio automático ativo':'Ativar envio automático';
  for(const id of ['cloudSend','cloudAuto','backup'])$(id).disabled=!ready||busy||!model;
- $('cloudRestore').disabled=!ready||busy;$('cloudDisconnect').disabled=!auth?.getToken()||busy;$('beforeBackup').disabled=!ready||busy||!localStorage.getItem(key+'.beforeRestore');$('localImport').disabled=!ready||busy;$('archiveImport').disabled=!ready||busy||!!model;$('archiveFile').disabled=!ready||busy||!!model;
+ $('cloudCheck').disabled=!ready||busy||!model||testOnly();$('cloudRestore').disabled=!ready||busy;$('cloudDisconnect').disabled=!auth?.getToken()||busy;$('beforeBackup').disabled=!ready||busy||!localStorage.getItem(key+'.beforeRestore');$('localImport').disabled=!ready||busy;$('archiveImport').disabled=!ready||busy||!!model;$('archiveFile').disabled=!ready||busy||!!model;
  $('operations').hidden=!ready||!model;$('migrationStatus').textContent=ready&&model?model.archive.counts.products+' produtos, '+model.archive.counts.lots+' lotes, '+model.archive.counts.movements+' movimentos e '+model.archive.counts.reimbursements+' reembolsos preservados. Transição: '+model.cutover+'.':'Importe ou restaure o histórico após conectar a conta administrativa.';
  if(testOnly()){for(const id of ['cloudSend','cloudAuto','backup','cloudRestore','beforeBackup','localImport','archiveImport','archiveFile'])$(id).disabled=true;$('operations').hidden=true;$('migrationStatus').textContent='Teste de conexão: importação e gravação de dados bloqueadas.';}
- if(reviewOnly()&&!testOnly()){for(const id of ['cloudAuto','localImport'])$(id).disabled=true;$('cloudRestore').disabled=$('cloudRestore').disabled||!!model;if(model)$('migrationStatus').textContent+=' Conferência; novos registros e envio automático bloqueados. Cópia manual permitida.';}
+ if(reviewOnly()&&!testOnly()){for(const id of ['cloudAuto','localImport'])$(id).disabled=true;$('cloudRestore').disabled=$('cloudRestore').disabled||!!model&&!session?.base();if(model)$('migrationStatus').textContent+=' Conferência; novos registros e envio automático bloqueados. Cópia manual permitida.';}
  if(info?.msg)$('cloudStatus').textContent=info.msg;
 }
 async function withUi(fn){if(locked||cloudBusy||session?.state().busy){msg('Operação bloqueada.');return}cloudBusy=true;refresh();try{await fn()}catch(e){msg(e.message);$('cloudStatus').textContent=e.message}finally{cloudBusy=false;render()}}
@@ -56,7 +56,8 @@ function initCloud(){
   const connect=()=>withUi(async()=>{session.stop();try{await auth.connect({identify:remote.identify,approve:async a=>{const pin=localStorage.getItem(key+'.cloudAccount');if(pin&&pin!==a.id)throw Error('Conta diferente da vinculada.');return !!pin||confirm('Vincular conta administrativa '+a.email+'?')}});await session.bind();await protocol.head();if(testOnly())$('cloudStatus').textContent='Conexão Google validada. Importação e gravação bloqueadas nesta etapa.';else if(reviewOnly())$('cloudStatus').textContent='Conectado. Recupere a cópia em aparelho sem histórico ou envie a cópia local para conferência.';else if(session.wantsAuto()&&model)await session.enable();else $('cloudStatus').textContent='Conectado. Importe ou restaure o estoque antes de operar.'}catch(e){auth.disconnect();session.stop();throw e}});
   for(const id of ['googleHome','googleSettings'])$(id).onclick=()=>connected()?$('cloudStatus').scrollIntoView({block:'center'}):connect();
   $('cloudSend').onclick=()=>withUi(async()=>{if(testOnly()||!model)throw Error('Envio indisponível.');await session.send();if(!reviewOnly()&&session.wantsAuto())await session.enable()});
-  $('cloudRestore').onclick=()=>withUi(async()=>{if(testOnly()||reviewOnly()&&model)throw Error('Para testar a recuperação, use outro navegador ou dispositivo sem histórico local.');await session.restore();if(!reviewOnly()&&session.wantsAuto())await session.enable()});
+  $('cloudCheck').onclick=()=>withUi(async()=>{await session.inspect()});
+  $('cloudRestore').onclick=()=>withUi(async()=>{if(testOnly())throw Error('Restauração indisponível.');await session.restore({requireClean:!!model});if(!reviewOnly()&&session.wantsAuto())await session.enable()});
   $('cloudAuto').onclick=()=>withUi(async()=>{if(testOnly()||reviewOnly())throw Error('Automático indisponível.');if(session.state().auto)session.disable();else await session.enable()});
   $('cloudDisconnect').onclick=()=>{session.stop('Conexão encerrada.');auth.disconnect();render()};
   const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;script.onload=()=>{$('cloudStatus').textContent='Conecte a conta administrativa.';refresh()};script.onerror=()=>{$('cloudStatus').textContent='Autorização Google não carregada.';refresh()};document.head.append(script);
@@ -64,6 +65,7 @@ function initCloud(){
  }catch(e){auth=null;session=null;protocol=null;$('cloudStatus').textContent=e.message}refresh();
 }
 $('search').oninput=render;$('filter').onchange=render;
+setInterval(()=>{if(connected()&&model&&!cloudBusy&&!session?.state().busy&&!testOnly())session.inspect().catch(e=>{$('cloudStatus').textContent='Conferência: '+e.message})},60000);
 window.addEventListener('storage',e=>{if(e.key===null||e.key===key||e.key===key+'.cloudBase'||e.key===key+'.cloudAccount'){locked=true;session?.invalidate();msg('Outra aba alterou os dados. Recarregue.');render()}});
 window.addEventListener('offline',()=>{session?.stop('Sem internet.');render()});window.addEventListener('online',render);
 try{initCloud();render()}catch(e){locked=true;msg(e.message)}
