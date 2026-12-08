@@ -20,6 +20,10 @@ function create({db,principal,today}){
    else{check(typeof input.displayName==='string'&&input.displayName.trim().length>=2&&input.displayName.trim().length<=80,'Nome inválido.');r=await db.prepare("INSERT INTO stock_users(subject,username,role,active,reimbursable,permissions,revision) SELECT ?,?,'usuario',?,?,?,0 WHERE EXISTS(SELECT 1 FROM stock_users WHERE subject=? AND role='admin' AND active=1 AND revision=?) ON CONFLICT DO NOTHING").bind(target,input.displayName.trim(),+input.active,+input.reimbursable,JSON.stringify(permissions),subject,a.revision).run()}
    check(r.success&&r.meta?.changes===1,'Cadastro não gravado. Confira nome, identidade e revisão.');return {ok:true}
   }
+  if(action==='permissionCheck'){
+   const row=await store.lookupUser(subject),actions=['home','stock','history','reports','ownReimbursements','withdraw','shopping','manualEntry','settle','users','backup'];
+   return {scope:'policy-only',active:row?.active===true,role:row?.role||null,checks:actions.map(action=>{let allowed=false;try{root.EstoqueServerPolicy.authorize(row,action);allowed=true}catch{}return {action,allowed}})};
+  }
   if(action==='seed'){
    const a=await admin();const existing=await store.read();if(existing){fixture.assertFiction(existing.state);return {ok:true,existing:true}}
    const state=fixture.create();const r=await db.prepare("INSERT INTO stock_state(id,revision,payload) SELECT 1,0,? WHERE EXISTS(SELECT 1 FROM stock_users WHERE subject=? AND role='admin' AND active=1 AND revision=?) ON CONFLICT(id) DO NOTHING").bind(JSON.stringify(state),subject,a.revision).run();check(r.success,'Inicialização não concluída.');fixture.assertFiction((await store.read()).state);return {ok:true}
@@ -38,10 +42,11 @@ function create({db,principal,today}){
    const items=Array.from({length:2},()=>({productId:'p-homologacao',quantity:5000,unitCents:1000}));
    return root.EstoqueService.create({verifySession:async()=>principal,store:guarded,today}).execute('verified','shopping',{requestId:input.requestId,items});
   }
-  check(['home','stock','withdraw','history','reports','ownReimbursements'].includes(action),'Ação indisponível na homologação.');
+  check(['home','stock','withdraw','history','reports','ownReimbursements','settle'].includes(action),'Ação indisponível na homologação.');
   const guarded={lookupUser:store.lookupUser,read:async()=>{const x=await store.read();check(x,'Inicialize a base fictícia.');fixture.assertFiction(x.state);return x},commit:async x=>{fixture.assertFiction(x.next);return store.commit(x)}};
   const service=root.EstoqueService.create({verifySession:async()=>principal,store:guarded,today});
   if(action==='withdraw'){check(input.productId==='p-homologacao'&&input.quantity===1000,'Teste limitado a uma unidade fictícia.');}
+  if(action==='settle'){await admin();check(typeof input.reimbursementId==='string'&&!input.groupId,'Somente reembolso fictício novo.');return service.execute('verified','settle',{requestId:input.requestId,reimbursementId:input.reimbursementId})}
   if(action!=='withdraw')return service.execute('verified',action,input);
   // Retry only a confirmed CAS refusal, never ambiguous transport failures.
   // Keep the same request ID, date and permissions throughout the attempt.
