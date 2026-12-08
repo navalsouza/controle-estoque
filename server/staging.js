@@ -3,6 +3,7 @@
 const check=(v,m)=>{if(!v)throw Error(m)};
 const safeSubject=x=>{check(typeof x==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(x),'Identidade inválida.');return x};
 const flags=['estoque','historico','compras','relatorios'];
+const enrollmentCheck=(v,code)=>{if(!v){const e=Error('Cadastro recusado.');e.enrollmentCode=code;throw e}};
 const profileRow=r=>({subject:r.subject,username:r.username,role:r.role,active:r.active===1,reimbursable:r.reimbursable===1,permissions:JSON.parse(r.permissions),revision:r.revision});
 function create({db,principal,today}){
  const subject=safeSubject(principal.subject),fixture=root.EstoqueStagingFixture,store=root.EstoqueD1Store.create(db);
@@ -12,13 +13,15 @@ function create({db,principal,today}){
   if(action==='identity'){const row=await get(subject);return {identity:'verified',subject,profile:row?profileRow(row):null,operations:'disabled'}}
   if(action==='users'){await admin();const r=await db.prepare('SELECT subject,username,role,active,reimbursable,permissions,revision FROM stock_users ORDER BY username LIMIT 100').all();return {users:r.results.map(profileRow)}}
   if(action==='saveUser'){
-   const a=await admin(),target=safeSubject(input.targetSubject);check(target!==subject,'Não altere o próprio administrador nesta tela.');
+   const a=await admin();enrollmentCheck(typeof input.targetSubject==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(input.targetSubject),'USER_ID_INVALID');const target=input.targetSubject;enrollmentCheck(target!==subject,'USER_SELF');
    const permissions=Object.fromEntries(flags.map(f=>[f,input.flags?.[f]===true]));if(permissions.compras)permissions.estoque=true;
-   check(typeof input.active==='boolean'&&typeof input.reimbursable==='boolean','Perfil inválido.');
+   enrollmentCheck(typeof input.active==='boolean'&&typeof input.reimbursable==='boolean','USER_PROFILE_INVALID');
    const old=await get(target);let r;
-   if(old){check(old.role==='usuario'&&input.expectedRevision===old.revision,'Perfil protegido ou revisão desatualizada.');r=await db.prepare("UPDATE stock_users SET active=?,reimbursable=?,permissions=?,revision=revision+1 WHERE subject=? AND revision=? AND role='usuario' AND EXISTS(SELECT 1 FROM stock_users WHERE subject=? AND role='admin' AND active=1 AND revision=?)").bind(+input.active,+input.reimbursable,JSON.stringify(permissions),target,old.revision,subject,a.revision).run()}
-   else{check(typeof input.displayName==='string'&&input.displayName.trim().length>=2&&input.displayName.trim().length<=80,'Nome inválido.');r=await db.prepare("INSERT INTO stock_users(subject,username,role,active,reimbursable,permissions,revision) SELECT ?,?,'usuario',?,?,?,0 WHERE EXISTS(SELECT 1 FROM stock_users WHERE subject=? AND role='admin' AND active=1 AND revision=?) ON CONFLICT DO NOTHING").bind(target,input.displayName.trim(),+input.active,+input.reimbursable,JSON.stringify(permissions),subject,a.revision).run()}
-   check(r.success&&r.meta?.changes===1,'Cadastro não gravado. Confira nome, identidade e revisão.');return {ok:true}
+   try{
+   if(old){enrollmentCheck(old.role==='usuario','USER_ADMIN_PROTECTED');enrollmentCheck(input.expectedRevision===old.revision,'USER_ALREADY_EXISTS');r=await db.prepare("UPDATE stock_users SET active=?,reimbursable=?,permissions=?,revision=revision+1 WHERE subject=? AND revision=? AND role='usuario' AND EXISTS(SELECT 1 FROM stock_users WHERE subject=? AND role='admin' AND active=1 AND revision=?)").bind(+input.active,+input.reimbursable,JSON.stringify(permissions),target,old.revision,subject,a.revision).run()}
+   else{enrollmentCheck(typeof input.displayName==='string'&&input.displayName.trim().length>=2&&input.displayName.trim().length<=80,'USER_NAME_INVALID');enrollmentCheck(input.expectedRevision===undefined,'USER_ALREADY_EXISTS');r=await db.prepare("INSERT INTO stock_users(subject,username,role,active,reimbursable,permissions,revision) SELECT ?,?,'usuario',?,?,?,0 WHERE EXISTS(SELECT 1 FROM stock_users WHERE subject=? AND role='admin' AND active=1 AND revision=?) ON CONFLICT DO NOTHING").bind(target,input.displayName.trim(),+input.active,+input.reimbursable,JSON.stringify(permissions),subject,a.revision).run()}
+   }catch(e){if(e.enrollmentCode)throw e;enrollmentCheck(false,'USER_DB_ERROR')}
+   enrollmentCheck(r.success&&r.meta?.changes===1,'USER_CONFLICT');return {ok:true}
   }
   if(action==='permissionCheck'){
    const row=await store.lookupUser(subject),actions=['home','stock','history','reports','ownReimbursements','withdraw','shopping','manualEntry','settle','users','backup'];
