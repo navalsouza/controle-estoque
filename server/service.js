@@ -32,7 +32,7 @@ function create({verifySession,store,today,engine=root.EstoqueFIFO}){
    check(commands.length,'Operação não implementada.');const existing=commands.map(c=>state.events.find(e=>e.id===c.id));
    if(existing.some(Boolean)){check(existing.every((e,i)=>e&&JSON.stringify(e)===JSON.stringify(commands[i])),'Repetição com dados diferentes.');return {ok:true,replayed:true}}
    let next=state;for(const c of commands)next=engine.apply(next,c);
-   check(await store.commit({subject:user.subject,profileRevision:current.profileRevision??null,expectedRevision:current.revision,next,authorizedUser:user,action}),'Conflito de versão ou alteração de permissão. Atualize e confira antes de repetir.');
+   if(!await store.commit({subject:user.subject,profileRevision:current.profileRevision??null,expectedRevision:current.revision,next,authorizedUser:user,action})){const error=Error('Conflito de versão ou alteração de permissão. Atualize e confira antes de repetir.');error.code='STATE_CONFLICT';throw error}
    return {ok:true,revision:current.revision+1};
   })
  }
