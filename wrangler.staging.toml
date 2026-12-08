@@ -1,9 +1,9 @@
 # Template de homologação; copie para wrangler.staging.toml na raiz.
-# Não usar o projeto Pages atual. Sem rota pública por padrão.
+# Worker separado do Pages atual; rota de homologação apenas para diagnóstico.
 name = "controle-estoque-api-homologacao"
 main = "server/worker.mjs"
 compatibility_date = "2026-12-08"
-workers_dev = false
+workers_dev = true
 preview_urls = false
 
 [vars]
