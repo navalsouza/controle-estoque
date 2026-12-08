@@ -23,6 +23,16 @@ function historicalReimbursements(archive){
  }
  return out;
 }
+const imageKeys=new Set(['acai','abacaxi','banana_caramelada','banana_canela','caramelo','cereja','chiclete','choc_avela','choc_belga','choc_branco','choc_suico','chocolate','doce_leite','morango','acucar','leite','condensado','copo','tampa','colher','canudo','guardanapo','guarana','calda','mel','uva','limao','maracuja','graviola','menta','pistache','doces','granulado','po','fruta','limpeza','embalagem','geral']);
+function metadata(c,products,productId){
+ const name=text(c.name),unit=text(c.unit,30),min=nonnegative(c.min??0),ideal=nonnegative(c.ideal??0);
+ check(ideal===0||ideal>=min,'Ideal inferior ao mínimo.');
+ const category=String(c.category??'').trim(),barcode=String(c.barcode??'').trim(),imageKey=c.imageKey??'';
+ check(category.length<=120&&barcode.length<=80&&!/[\u0000-\u001f\u007f]/.test(name+unit+category+barcode),'Cadastro inválido.');
+ check(imageKey===''||imageKeys.has(imageKey),'Imagem padrão inválida.');
+ check(!barcode||!products.some(p=>p.id!==productId&&p.barcode===barcode),'Código de barras já utilizado.');
+ return {name,unit,min,ideal,category,barcode,imageKey};
+}
 function replay(s){
  check(s?.schema===1&&Array.isArray(s.events)&&s.events.length<=100000,'Estado inválido.');
  const base=empty(s.archive,s.cutover),products=clone(base.archive.products),lots=clone(base.archive.lots),moves=[],reimbursements=[],legacyReimbursements=historicalReimbursements(base.archive),seen=new Set();
@@ -33,6 +43,12 @@ function replay(s){
   if(c.type==='product'){
    id(c.productId);check(!products.some(x=>x.id===c.productId),'Produto já cadastrado.');
    products.push({id:c.productId,name:text(c.name),unit:text(c.unit),active:true,min:nonnegative(c.min??0),ideal:nonnegative(c.ideal??0),category:String(c.category??'').slice(0,120),barcode:String(c.barcode??'').slice(0,80)});continue;
+  }
+  if(c.type==='catalogCreate'||c.type==='catalogEdit'){
+   const key=id(c.productId),existing=products.find(x=>x.id===key),meta=metadata(c,products,key);text(c.actor);
+   if(c.type==='catalogCreate'){check(!existing,'Produto já cadastrado.');products.push({id:key,...meta,active:true});}
+   else{check(existing,'Produto inexistente.');const used=lots.concat(base.archive.quarantine).some(l=>l.productId===key)||base.archive.raw.Movimentacoes.slice(1).some(r=>String(r[3])===key)||base.archive.raw.Reembolsos.slice(1).some(r=>String(r[4])===key)||moves.some(m=>m.productId===key);check(!used||existing.unit===meta.unit,'Unidade de produto com histórico não pode ser alterada.');Object.assign(existing,meta)}
+   continue;
   }
   if(c.type==='status'){
    const p=products.find(x=>x.id===c.productId);check(p&&typeof c.active==='boolean','Produto inválido.');p.active=c.active;continue;
