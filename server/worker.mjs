@@ -5,11 +5,15 @@ import './google-identity.js';
 import './service.js';
 import './d1-store.js';
 
-// Staging entrypoint only; no database or public deployment is configured in this repository.
+// Isolated staging entrypoint. Business operations disabled by default.
 const response=(status,body,origin)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...(origin?{'Access-Control-Allow-Origin':origin,'Vary':'Origin'}:{})}});
 let identity=null,configuredClient=null;
 export default {
  async fetch(req,env){
+  // Health check during isolated staging; never read or return business records.
+  if(env.ENABLE_STOCK_API==='false'&&req.method==='GET'&&new URL(req.url).pathname==='/health'){
+   try{const r=await env.STOCK_DB.prepare('SELECT 1 AS ok').first();if(r?.ok!==1)throw Error('Database unavailable');return response(200,{status:'ok',database:'connected',mode:'homologacao',operations:'disabled'})}catch{return response(503,{status:'unavailable',mode:'homologacao',operations:'disabled'})}
+  }
   if(env.ENABLE_STOCK_API!=='true'||!env.STOCK_DB||!env.GOOGLE_CLIENT_ID||!env.APP_ORIGIN)return response(503,{error:'API ainda não habilitada.'});
   const origin=req.headers.get('Origin');if(origin!==env.APP_ORIGIN)return response(403,{error:'Origem não autorizada.'});
   const url=new URL(req.url);if(url.pathname!=='/api/stock')return response(404,{error:'Rota inexistente.'},origin);
