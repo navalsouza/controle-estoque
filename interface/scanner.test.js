@@ -1,0 +1,8 @@
+// Carregar scanner.js antes. Câmera simulada.
+(async()=>{const S=EstoqueScanner,p={id:'p-homologacao',active:true,barcode:''},r={id:'r',active:true,barcode:'00123'},deny=f=>{try{f();return false}catch{return true}};let stops=0,codes=[],status=[],requests=0;
+const video={readyState:2,srcObject:null,pause(){},play:async()=>{}},stream={getTracks:()=>[{stop(){stops++}}]},media={getUserMedia:async()=>{requests++;return stream}};
+class D{static async getSupportedFormats(){return ['qr_code','ean_13']}async detect(){return [{rawValue:S.DEMO}]}}
+const camera=S.create({video,Detector:D,media,onCode:c=>codes.push(c),onStatus:s=>status.push(s),delay:async()=>{}});
+const success=await camera.start();const none=S.create({video,Detector:null,media,onCode:c=>codes.push(c),onStatus:s=>status.push(s)});
+const missing=await none.start();const cancelled=S.create({video,Detector:D,media:{getUserMedia:async()=>{cancelled.stop();return stream}},onCode:c=>codes.push(c),onStatus:s=>status.push(s)});const cancel=await cancelled.start();
+return {demo:S.resolve([p],S.DEMO).id===p.id,leadingZero:S.resolve([r],'00123').id==='r',unknown:deny(()=>S.resolve([p],'https://example.com')),empty:deny(()=>S.resolve([p],'')),inactive:deny(()=>S.resolve([{...p,active:false}],S.DEMO)),duplicate:deny(()=>S.resolve([r,{...r,id:'r2'}],'00123')),control:deny(()=>S.resolve([r],'00\u0000123')),camera:success&&codes.length===1&&codes[0]===S.DEMO,release:stops===2&&video.srcObject===null,unsupported:missing===false&&requests===1,cancel:cancel===false}})().then(r=>{console.log(r);if(!Object.values(r).every(Boolean))throw Error('Falha')});
