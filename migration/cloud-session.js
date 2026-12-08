@@ -36,8 +36,16 @@ function create({storage,key,readState,replaceState,validate,protocol,hash,getAc
    check(getAccount()===a&&!stale&&storage.getItem(pinKey)===a,'Conta ou dados alterados; confira o histórico antes de continuar.');setBase(r.base,a);status(r.status==='saved'?'Nova versão conferida.':'Sem alterações.');return r;
   }catch(e){stop(e.message);throw e}
  })}
- async function restore(){return exclusive(async()=>{
+ async function inspect(){return exclusive(async()=>{
+  const a=account(),raw=current(),b=base();check(unchanged(raw,a),'Dados locais mudaram.');const localHash=await hash(raw),remote=await protocol.head();check(unchanged(raw,a),'Dados locais mudaram durante a conferência.');
+  const clean=!!b&&localHash===b.hash,matching=!!remote&&localHash===remote.hash;
+  const state=!remote?'absent':matching?'current':clean?'newer':!b?'unlinked':'divergent';
+  const messages={absent:'Nenhuma versão remota encontrada.',current:'Dados locais e Drive correspondem.',newer:'Existe versão mais recente no Drive. Atualize com segurança.',unlinked:'Versão local não vinculada ao histórico remoto.',divergent:'Alterações locais pendentes ou conflito. Preserve o backup local.'};
+  status(messages[state]);return {state,clean,matching};
+ })}
+ async function restore({requireClean=false}={}){return exclusive(async()=>{
   stop();const a=account(),raw=current();check(unchanged(raw,a),'Salve e confira os dados locais antes de restaurar.');
+  if(requireClean){const b=base();check(b&&await hash(raw)===b.hash,'Há dados locais não sincronizados. Exporte a cópia local antes de qualquer substituição.');check(unchanged(raw,a),'Dados locais mudaram.');}
   const r=await protocol.prepareRestore();validate(r.state);
   check(await confirmAction('Restaurar a versão do Drive? Uma cópia local anterior será preservada.'),'Restauração cancelada.');
   check(unchanged(raw,a),'Dados locais mudaram.');
@@ -53,7 +61,7 @@ function create({storage,key,readState,replaceState,validate,protocol,hash,getAc
  function disable(){storage.setItem(prefKey,'off');stop('Envio automático desativado.')}
  function invalidate(){stale=true;stop('Outra aba alterou os dados. Recarregue antes de sincronizar.')}
  function wantsAuto(){return storage.getItem(prefKey)!=='off'}
- return {bind,send,restore,enable,disable,changed,invalidate,stop,wantsAuto,base,backup:()=>storage.getItem(backupKey),state:()=>({auto,busy,stale})};
+ return {bind,send,restore,inspect,enable,disable,changed,invalidate,stop,wantsAuto,base,backup:()=>storage.getItem(backupKey),state:()=>({auto,busy,stale})};
 }
 root.EstoqueCloudSession={create};
 })(globalThis);
