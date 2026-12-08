@@ -3,7 +3,7 @@ const clientId='813189699634-20sv95g6mqmlhtf5ahv2pplunvql7svg.apps.googleusercon
 const show=(message,kind='')=>{status.textContent=message;status.className=kind};
 let busy=false;
 const probe=endpoint.replace(/identity$/,'status');
-async function checkServer(){const r=await fetch(probe,{cache:'no-store',credentials:'omit',redirect:'error'});const d=await r.json();if(!r.ok||d.version!=='identity-diagnostic-v3'||d.operations!=='disabled')throw Error('Servidor ainda não está na versão de diagnóstico.');}
+async function checkServer(){const r=await fetch(probe,{cache:'no-store',credentials:'omit',redirect:'error'});const d=await r.json();if(!r.ok||d.version!=='identity-diagnostic-v4'||d.operations!=='disabled')throw Error('Servidor ainda não está na versão de diagnóstico.');}
 async function checkRoute(){const r=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer diagnostic'},cache:'no-store',credentials:'omit',redirect:'error'});const d=await r.json();if(r.status!==401||d.code!=='TOKEN_REJECTED')throw Error('Rota de autenticação não confirmada (HTTP '+r.status+').');}
 async function callback(result){
  if(busy)return;busy=true;
@@ -15,7 +15,7 @@ async function callback(result){
   show('Verificando identidade no servidor...');
   const r=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+result.credential},cache:'no-store',credentials:'omit',redirect:'error'});
   const data=await r.json();
-  if(!r.ok||data.identity!=='verified'||data.operations!=='disabled')throw Error('Etapa 3: servidor respondeu HTTP '+r.status+(data.code==='TOKEN_REJECTED'?' — credencial Google rejeitada. Código: '+(['FORMAT','KEYS_UNAVAILABLE','KEY_NOT_FOUND','CRYPTO_ERROR','SIGNATURE','ISSUER_OR_AUDIENCE','TIME','VERIFIED_SUBJECT','VALIDATOR_ERROR'].includes(data.reason)?data.reason:'INDEFINIDO')+'.':'.'));
+  if(!r.ok||data.identity!=='verified'||data.operations!=='disabled')throw Error('Etapa 3: servidor respondeu HTTP '+r.status+(data.code==='TOKEN_REJECTED'?' — credencial Google rejeitada. Código: '+(['FORMAT','KEYS_UNAVAILABLE','KEY_CERT_FORMAT','KEY_JSON','KEY_HTTP','KEY_NETWORK','KEY_NOT_FOUND','CRYPTO_ERROR','SIGNATURE','ISSUER_OR_AUDIENCE','TIME','VERIFIED_SUBJECT','VALIDATOR_ERROR'].includes(data.reason)?data.reason:'INDEFINIDO')+'.':'.'));
   show('Identidade Google validada no servidor. Operações de estoque continuam bloqueadas.','ok');
  }catch(e){show('Teste não confirmado. '+(typeof e.message==='string'&&/^(Etapa [123]:|Credencial não recebida)/.test(e.message)?e.message:'Etapa 3: falha de comunicação ao verificar a identidade.'),'err')}finally{busy=false}
 }
