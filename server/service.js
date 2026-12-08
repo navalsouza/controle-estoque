@@ -1,0 +1,42 @@
+/* Service with an injected private user store and compare-and-swap state store.
+ * No raw snapshots or credentials are returned to non-administrators. */
+(function(root){'use strict';
+const check=(x,m)=>{if(!x)throw Error(m)},clone=x=>JSON.parse(JSON.stringify(x));
+function create({verifySession,store,today,engine=root.EstoqueFIFO}){
+ check(typeof verifySession==='function'&&typeof store?.lookupUser==='function'&&typeof store?.read==='function'&&typeof store?.commit==='function'&&typeof today==='function','Configuração de servidor incompleta.');
+ const policy=root.EstoqueServerPolicy.create({verifySession,lookupUser:s=>store.lookupUser(s)});
+ const safeId=x=>{check(typeof x==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(x),'ID inválido.');return x};
+ function listProducts(r,admin){return r.products.filter(p=>admin||p.active).map(p=>{const b=r.balances.find(x=>x.productId===p.id);return {id:p.id,name:p.name,unit:p.unit,category:p.category,barcode:p.barcode,active:p.active,min:p.min,ideal:p.ideal,quantity:b?.quantity||0,...(admin?{cost:b?.cost||0}:{})}})}
+ function move(r){return {date:r.date,type:r.type,productId:r.productId,quantity:r.quantity,cost:r.cost,actor:r.actor,purpose:r.purpose}}
+ async function execute(token,action,body={}){
+  check(['home','stock','history','ownReimbursements','backup','withdraw','manualEntry','productEdit','productStatus','settle','shopping'].includes(action),'Operação indisponível.');
+  return policy.execute(token,action,body,async({user,input})=>{
+   const current=await store.read();check(current&&Number.isSafeInteger(current.revision),'Estoque não inicializado.');
+   const state=current.state,r=engine.replay(state),admin=user.role==='admin';
+   if(action==='home')return {user:{name:user.username,role:user.role,permissions:user.permissions},activeProducts:r.products.filter(x=>x.active).length};
+   if(action==='stock')return {products:listProducts(r,admin)};
+   if(action==='history'){
+    const period=input.month;check(typeof period==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(period),'Competência inválida.');
+    const legacy=state.archive.raw.Movimentacoes.slice(1).filter(x=>x[0]).map(x=>({date:new Date((Math.floor(x[1])-25569)*86400000).toISOString().slice(0,10),type:x[2],productId:String(x[3]),quantity:Math.round(x[6]*1000),cost:Math.round(x[8]*100),actor:String(x[9])}));
+    return {moves:legacy.concat(r.moves).filter(x=>x.date.startsWith(period)&&(admin||x.actor===user.username)).map(move)};
+   }
+   if(action==='ownReimbursements'){return {items:r.legacyReimbursements.concat(r.reimbursements).filter(x=>admin||x.actor===user.username).map(x=>({id:x.id,date:x.date,productId:x.productId,cost:x.cost,status:x.status,paidDate:x.paidDate||null}))}}
+   if(action==='backup')return {format:'estoque-admin-pilot-v1',state:clone(state),revision:current.revision};
+   const requestId=safeId(input.requestId),id=safeId(user.subject+'-'+requestId),date=today(),actor=user.username;let commands=[];
+   if(action==='withdraw')commands=[{id,date,type:'exit',productId:safeId(input.productId),quantity:input.quantity,actor,purpose:input.purpose}];
+   if(action==='manualEntry')commands=[{id,date,type:'entry',productId:safeId(input.productId),lotId:id,quantity:input.quantity,unitCents:input.unitCents,actor}];
+   if(action==='productEdit')commands=[{id,date,type:'product',productId:id,name:input.name,unit:input.unit,category:input.category||'',barcode:input.barcode||'',min:input.min??0,ideal:input.ideal??0}];
+   if(action==='productStatus')commands=[{id,date,type:'status',productId:safeId(input.productId),active:input.active}];
+   if(action==='settle')commands=[input.groupId?{id,date,type:'settleLegacyGroup',groupId:safeId(input.groupId),actor}:{id,date,type:'settle',reimbursementId:safeId(input.reimbursementId),actor}];
+   if(action==='shopping'){check(Array.isArray(input.items)&&input.items.length>0&&input.items.length<=100,'Compra inválida.');commands=input.items.map((x,i)=>({id:safeId(id+'-'+i),date,type:'entry',productId:safeId(x.productId),lotId:safeId(id+'-'+i),quantity:x.quantity,unitCents:x.unitCents,actor}))}
+   check(commands.length,'Operação não implementada.');const existing=commands.map(c=>state.events.find(e=>e.id===c.id));
+   if(existing.some(Boolean)){check(existing.every((e,i)=>e&&JSON.stringify(e)===JSON.stringify(commands[i])),'Repetição com dados diferentes.');return {ok:true,replayed:true}}
+   let next=state;for(const c of commands)next=engine.apply(next,c);
+   check(await store.commit({subject:user.subject,profileRevision:current.profileRevision??null,expectedRevision:current.revision,next,authorizedUser:user,action}),'Conflito de versão ou alteração de permissão. Atualize e confira antes de repetir.');
+   return {ok:true,revision:current.revision+1};
+  })
+ }
+ return {execute};
+}
+root.EstoqueService={create};
+})(globalThis);
