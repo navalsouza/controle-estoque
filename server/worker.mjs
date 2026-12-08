@@ -5,6 +5,7 @@ import './google-identity.js';
 import './service.js';
 import './d1-store.js';
 import './staging-fixture.js';
+import './photo.js';
 import './staging.js';
 
 // Isolated staging entrypoint. Business operations disabled by default.
@@ -17,7 +18,7 @@ export default {
    try{const r=await env.STOCK_DB.prepare('SELECT 1 AS ok').first();if(r?.ok!==1)throw Error('Database unavailable');return response(200,{status:'ok',database:'connected',mode:'homologacao',operations:'disabled'})}catch{return response(503,{status:'unavailable',mode:'homologacao',operations:'disabled'})}
   }
   // Read-only version probe. No token, identity or database record is exposed.
-  if(env.ENABLE_STOCK_API==='false'&&req.method==='GET'&&new URL(req.url).pathname==='/api/staging/status')return response(200,{status:'ok',version:'identity-diagnostic-v12',operations:'disabled',features:['withdrawBatch-v1','catalogEdit-v1']},req.headers.get('Origin')===env.APP_ORIGIN?env.APP_ORIGIN:undefined);
+  if(env.ENABLE_STOCK_API==='false'&&req.method==='GET'&&new URL(req.url).pathname==='/api/staging/status')return response(200,{status:'ok',version:'identity-diagnostic-v12',operations:'disabled',features:['withdrawBatch-v1','catalogEdit-v1','photo-v1']},req.headers.get('Origin')===env.APP_ORIGIN?env.APP_ORIGIN:undefined);
   // Isolated identity test: authenticates only, never enrolls users or writes inventory.
   if(env.ENABLE_STOCK_API==='false'&&env.GOOGLE_CLIENT_ID&&env.APP_ORIGIN&&new URL(req.url).pathname==='/api/staging/identity'){
    const origin=req.headers.get('Origin');if(origin!==env.APP_ORIGIN)return response(403,{error:'Origem não autorizada.'});
@@ -44,8 +45,9 @@ export default {
    try{
     if(!req.headers.get('Content-Type')?.startsWith('application/json'))return response(415,{error:'Formato inválido.'},origin);
     const rd=req.body?.getReader();if(!rd)return response(400,{error:'Requisição vazia.'},origin);
-    const decoder=new TextDecoder('utf-8',{fatal:true});let raw='',size=0;while(true){const x=await rd.read();if(x.done)break;size+=x.value.length;if(size>8192){await rd.cancel();return response(413,{error:'Requisição grande demais.'},origin)}raw+=decoder.decode(x.value,{stream:true})}raw+=decoder.decode();
+    const decoder=new TextDecoder('utf-8',{fatal:true});let raw='',size=0;while(true){const x=await rd.read();if(x.done)break;size+=x.value.length;if(size>110000){await rd.cancel();return response(413,{error:'Requisição grande demais.'},origin)}raw+=decoder.decode(x.value,{stream:true})}raw+=decoder.decode();
     const body=JSON.parse(raw);if(!body||typeof body.action!=='string'||(body.input!==undefined&&(!body.input||typeof body.input!=='object'||Array.isArray(body.input))))return response(400,{error:'Requisição inválida.'},origin);
+    if(size>8192&&body.action!=='photoSave')return response(413,{error:'Requisição grande demais.'},origin);
     const today=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const get=k=>p.find(x=>x.type===k).value;return get('year')+'-'+get('month')+'-'+get('day')};
     return response(200,await EstoqueStaging.create({db:env.STOCK_DB,principal,today}).execute(body.action,body.input),origin);
    }catch(e){const allowed=['USER_ID_INVALID','USER_SELF','USER_PROFILE_INVALID','USER_ADMIN_PROTECTED','USER_ALREADY_EXISTS','USER_NAME_INVALID','USER_CONFLICT','USER_DB_ERROR'];return response(400,{error:'Operação de homologação recusada. Confira cadastro, permissão, saldo e revisão.',...(allowed.includes(e?.enrollmentCode)?{code:e.enrollmentCode}:{})},origin)}
