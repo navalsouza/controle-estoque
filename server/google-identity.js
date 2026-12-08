@@ -20,8 +20,8 @@ function create({clientId,fetcher=(...args)=>root.fetch(...args),cryptoApi=root.
   check(x.tag===48,'KEY_CERT_FORMAT');return b.slice(x.start,x.end);
  }
  async function download(url){
-  let r;try{r=await fetcher(url,{method:'GET',redirect:'error',headers:{Accept:'application/json','User-Agent':'Controle-Estoque-Identity/1.0'}})}catch{check(false,'KEY_NETWORK')}
-  check(r.ok,'KEY_HTTP');let x;try{x=await r.json()}catch{check(false,'KEY_JSON')}
+  let r;try{r=await fetcher(url,{method:'GET',redirect:'manual',headers:{Accept:'application/json'}})}catch{check(false,'KEY_NETWORK')}
+  check(r.status>=300&&r.status<400?false:r.ok,'KEY_HTTP');let x;try{x=await r.json()}catch{check(false,'KEY_JSON')}
   const ttl=Number((r.headers?.get('Cache-Control')||'').match(/(?:^|,)\s*max-age=(\d+)/i)?.[1]??60);
   const age=Number(r.headers?.get('Age')||0);const expiresAt=clock()+Math.max(0,Math.min(300,ttl-(Number.isFinite(age)?age:0)))*1000;
   if(url===sources[0]){
