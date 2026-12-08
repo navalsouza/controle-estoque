@@ -33,7 +33,12 @@ function create({db,principal,today}){
    await admin();const guarded={lookupUser:store.lookupUser,read:async()=>{const x=await store.read();check(x,'Inicialize a base fictícia.');fixture.assertFiction(x.state);const r=root.EstoqueFIFO.replay(x.state);check(r.balances.find(b=>b.productId==='p-homologacao').quantity===0,'Reposição permitida somente com saldo zero.');return x},commit:async x=>{fixture.assertFiction(x.next);return store.commit(x)}};
    return root.EstoqueService.create({verifySession:async()=>principal,store:guarded,today}).execute('verified','manualEntry',{requestId:input.requestId,productId:'p-homologacao',quantity:5000,unitCents:1000});
   }
-  check(['home','stock','withdraw','history','ownReimbursements'].includes(action),'Ação indisponível na homologação.');
+  if(action==='shopping'){
+   const guarded={lookupUser:store.lookupUser,read:async()=>{const x=await store.read();check(x,'Inicialize a base fictícia.');fixture.assertFiction(x.state);const r=root.EstoqueFIFO.replay(x.state);check(r.balances.find(b=>b.productId==='p-homologacao').quantity===0,'Compra de teste permitida somente com saldo zero.');return x},commit:async x=>{fixture.assertFiction(x.next);return store.commit(x)}};
+   const items=Array.from({length:2},()=>({productId:'p-homologacao',quantity:5000,unitCents:1000}));
+   return root.EstoqueService.create({verifySession:async()=>principal,store:guarded,today}).execute('verified','shopping',{requestId:input.requestId,items});
+  }
+  check(['home','stock','withdraw','history','reports','ownReimbursements'].includes(action),'Ação indisponível na homologação.');
   const guarded={lookupUser:store.lookupUser,read:async()=>{const x=await store.read();check(x,'Inicialize a base fictícia.');fixture.assertFiction(x.state);return x},commit:async x=>{fixture.assertFiction(x.next);return store.commit(x)}};
   const service=root.EstoqueService.create({verifySession:async()=>principal,store:guarded,today});
   if(action==='withdraw'){check(input.productId==='p-homologacao'&&input.quantity===1000,'Teste limitado a uma unidade fictícia.');}
