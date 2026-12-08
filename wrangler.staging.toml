@@ -8,6 +8,7 @@ preview_urls = false
 
 [vars]
 ENABLE_STOCK_API = "false"
+ENABLE_STAGING_API = "true"
 GOOGLE_CLIENT_ID = "813189699634-20sv95g6mqmlhtf5ahv2pplunvql7svg.apps.googleusercontent.com"
 APP_ORIGIN = "https://controle-estoque-2u3.pages.dev"
 
