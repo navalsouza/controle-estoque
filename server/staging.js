@@ -10,7 +10,7 @@ function create({db,principal,today}){
  const get=async s=>db.prepare('SELECT subject,username,role,active,reimbursable,permissions,revision FROM stock_users WHERE subject=?').bind(s).first();
  async function admin(){const r=await get(subject);check(r&&r.active===1&&r.role==='admin','Acesso administrativo necessário.');return r}
  async function execute(action,input={}){
-  if(action==='identity'){const row=await get(subject);return {identity:'verified',subject,profile:row?profileRow(row):null,operations:'disabled'}}
+  if(action==='identity'){const row=await get(subject);return {identity:'verified',subject,email:principal.email||null,profile:row?profileRow(row):null,operations:'disabled'}}
   if(action==='users'){await admin();const r=await db.prepare('SELECT subject,username,role,active,reimbursable,permissions,revision FROM stock_users ORDER BY username LIMIT 100').all();return {users:r.results.map(profileRow)}}
   if(action==='saveUser'){
    const a=await admin();enrollmentCheck(typeof input.targetSubject==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(input.targetSubject),'USER_ID_INVALID');const target=input.targetSubject;enrollmentCheck(target!==subject,'USER_SELF');
@@ -30,6 +30,11 @@ function create({db,principal,today}){
   if(action==='seed'){
    const a=await admin();const existing=await store.read();if(existing){fixture.assertFiction(existing.state);return {ok:true,existing:true}}
    const state=fixture.create();const r=await db.prepare("INSERT INTO stock_state(id,revision,payload) SELECT 1,0,? WHERE EXISTS(SELECT 1 FROM stock_users WHERE subject=? AND role='admin' AND active=1 AND revision=?) ON CONFLICT(id) DO NOTHING").bind(JSON.stringify(state),subject,a.revision).run();check(r.success,'Inicialização não concluída.');fixture.assertFiction((await store.read()).state);return {ok:true}
+  }
+  if(action==='testBackup'){
+   await admin();const current=await store.read();check(current,'Inicialize a base fictícia.');fixture.assertFiction(current.state);
+   check(Number.isSafeInteger(current.revision)&&current.revision>=0,'Revisão inválida.');
+   return {format:'estoque-homologacao-backup-v1',revision:current.revision,state:current.state};
   }
   if(action==='audit'){
    await admin();const current=await store.read();check(current,'Inicialize a base fictícia.');fixture.assertFiction(current.state);
