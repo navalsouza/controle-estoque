@@ -9,7 +9,7 @@ function create({verifySession,store,today,engine=root.EstoqueFIFO}){
  function listProducts(r,admin){return r.products.filter(p=>admin||p.active).map(p=>{const b=r.balances.find(x=>x.productId===p.id);return {id:p.id,name:p.name,unit:p.unit,category:p.category,barcode:p.barcode,active:p.active,min:p.min,ideal:p.ideal,quantity:b?.quantity||0,...(admin?{cost:b?.cost||0}:{})}})}
  function move(r){return {date:r.date,type:r.type,productId:r.productId,quantity:r.quantity,cost:r.cost,actor:r.actor,purpose:r.purpose}}
  async function execute(token,action,body={}){
-  check(['home','stock','history','ownReimbursements','backup','withdraw','manualEntry','productEdit','productStatus','settle','shopping'].includes(action),'Operação indisponível.');
+  check(['home','stock','history','reports','ownReimbursements','backup','withdraw','manualEntry','productEdit','productStatus','settle','shopping'].includes(action),'Operação indisponível.');
   return policy.execute(token,action,body,async({user,input})=>{
    const current=await store.read();check(current&&Number.isSafeInteger(current.revision),'Estoque não inicializado.');
    const state=current.state,r=engine.replay(state),admin=user.role==='admin';
@@ -19,6 +19,11 @@ function create({verifySession,store,today,engine=root.EstoqueFIFO}){
     const period=input.month;check(typeof period==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(period),'Competência inválida.');
     const legacy=state.archive.raw.Movimentacoes.slice(1).filter(x=>x[0]).map(x=>({date:new Date((Math.floor(x[1])-25569)*86400000).toISOString().slice(0,10),type:x[2],productId:String(x[3]),quantity:Math.round(x[6]*1000),cost:Math.round(x[8]*100),actor:String(x[9])}));
     return {moves:legacy.concat(r.moves).filter(x=>x.date.startsWith(period)&&(admin||x.actor===user.username)).map(move)};
+   }
+   if(action==='reports'){
+    const month=input.month;check(typeof month==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(month),'Competência inválida.');
+    const moves=r.moves.filter(x=>x.date.startsWith(month)&&(admin||x.actor===user.username)),sum=a=>a.reduce((n,x)=>n+x.cost,0);
+    return {month,scope:admin?'all':'own',newOnly:true,entries:moves.filter(x=>x.type==='ENTRADA').length,exits:moves.filter(x=>x.type==='SAIDA').length,purchases:sum(moves.filter(x=>x.type==='ENTRADA')),businessConsumption:sum(moves.filter(x=>x.purpose==='BUSINESS')),reimbursableConsumption:sum(moves.filter(x=>x.purpose==='REIMBURSABLE')),personalConsumption:sum(moves.filter(x=>x.purpose==='PERSONAL'))};
    }
    if(action==='ownReimbursements'){return {items:r.legacyReimbursements.concat(r.reimbursements).filter(x=>admin||x.actor===user.username).map(x=>({id:x.id,date:x.date,productId:x.productId,cost:x.cost,status:x.status,paidDate:x.paidDate||null}))}}
    if(action==='backup')return {format:'estoque-admin-pilot-v1',state:clone(state),revision:current.revision};
