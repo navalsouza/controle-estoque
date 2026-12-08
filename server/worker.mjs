@@ -1,0 +1,31 @@
+import '../migration/legacy.js';
+import '../migration/fifo.js';
+import './policy.js';
+import './google-identity.js';
+import './service.js';
+import './d1-store.js';
+
+// Staging entrypoint only; no database or public deployment is configured in this repository.
+const response=(status,body,origin)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...(origin?{'Access-Control-Allow-Origin':origin,'Vary':'Origin'}:{})}});
+let identity=null,configuredClient=null;
+export default {
+ async fetch(req,env){
+  if(env.ENABLE_STOCK_API!=='true'||!env.STOCK_DB||!env.GOOGLE_CLIENT_ID||!env.APP_ORIGIN)return response(503,{error:'API ainda não habilitada.'});
+  const origin=req.headers.get('Origin');if(origin!==env.APP_ORIGIN)return response(403,{error:'Origem não autorizada.'});
+  const url=new URL(req.url);if(url.pathname!=='/api/stock')return response(404,{error:'Rota inexistente.'},origin);
+  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'Authorization, Content-Type','Vary':'Origin','Cache-Control':'no-store'}});
+  if(req.method!=='POST')return response(405,{error:'Método não permitido.'},origin);
+  const token=req.headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_.-]{1,8192})$/)?.[1];if(!token)return response(401,{error:'Autenticação necessária.'},origin);
+  try{
+   if(configuredClient!==env.GOOGLE_CLIENT_ID){identity=EstoqueGoogleIdentity.create({clientId:env.GOOGLE_CLIENT_ID});configuredClient=env.GOOGLE_CLIENT_ID}
+   let principal;try{principal=await identity.verify(token)}catch{return response(401,{error:'Sessão inválida ou expirada.'},origin)}
+   if(!req.headers.get('Content-Type')?.startsWith('application/json'))return response(415,{error:'Formato inválido.'},origin);
+   const rd=req.body?.getReader();if(!rd)return response(400,{error:'Requisição vazia.'},origin);
+   const decoder=new TextDecoder('utf-8',{fatal:true});let raw='',size=0;while(true){const x=await rd.read();if(x.done)break;size+=x.value.length;if(size>65536){await rd.cancel();return response(413,{error:'Requisição grande demais.'},origin)}raw+=decoder.decode(x.value,{stream:true})}raw+=decoder.decode();
+   const body=JSON.parse(raw);if(!body||typeof body.action!=='string')return response(400,{error:'Requisição inválida.'},origin);
+   const store=EstoqueD1Store.create(env.STOCK_DB);
+   const service=EstoqueService.create({verifySession:async()=>principal,store,today:()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const get=k=>p.find(x=>x.type===k).value;return get('year')+'-'+get('month')+'-'+get('day')}});
+   return response(200,await service.execute(token,body.action,body.input),origin);
+  }catch(e){return response(400,{error:'Operação recusada. Confira acesso, saldo e versão atual antes de tentar novamente.'},origin)}
+ }
+};
