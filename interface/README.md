@@ -13,3 +13,6 @@ Recuperadas 14 imagens PNG originais, com aliases do V17.2 e ícones de fallback
 
 ## Etapa 5
 Cadastro/edição administrativa fictícia, com revisão obrigatória, preservação de saldo e eventos, bloqueio de código repetido, unidade histórica protegida, seleção de uma das 38 imagens ou modo automático. Produtos novos sem saldo; entradas e retiradas continuam restritas ao produto inicial. 64 testes simulados do servidor aprovados. Fotos personalizadas e operações reais não habilitadas. Cache da fixture e FIFO atualizado; backups anteriores ainda aceitos. Central precisa receber FIFO compatível antes de usar novos eventos reais.
+
+## Etapa 6
+Fotos JPEG comprimidas até 640px e 100000 caracteres base64; histórico privado separado em D1, inicialização explícita administrativa, gravação por revisão e identidade, restauração da imagem padrão por evento sem apagar versões. Limite de histórico 3 MB base64 / 1000 eventos em homologação. Backup de fotos separado no Drive, verificação SHA256 e prefixo; não restaura automaticamente. Apenas fotos de teste. Armazenamento de objetos de produção ainda pendente. Validação real da câmera, D1 e Drive pendente.
