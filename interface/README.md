@@ -16,3 +16,6 @@ Cadastro/edição administrativa fictícia, com revisão obrigatória, preserva�
 
 ## Etapa 6
 Fotos JPEG comprimidas até 640px e 100000 caracteres base64; histórico privado separado em D1, inicialização explícita administrativa, gravação por revisão e identidade, restauração da imagem padrão por evento sem apagar versões. Limite de histórico 3 MB base64 / 1000 eventos em homologação. Backup de fotos separado no Drive, verificação SHA256 e prefixo; não restaura automaticamente. Apenas fotos de teste. Armazenamento de objetos de produção ainda pendente. Validação real da câmera, D1 e Drive pendente.
+
+## Biblioteca ampliada
+62 JPG ilustrativos aprovados, 512 × 512, do ZIP do Drive; build confere SHA-256 e extrai exclusivamente arquivos previstos. Seleção automática por nome normalizado e aliases explícitos, sem correspondência parcial nova. Fotos privadas e escolhas manuais têm prioridade; biblioteca anterior preservada. 19 verificações simuladas de correspondência e prioridade aprovadas. Repositório não contém cadastros reais, estoque ou histórico. As imagens F. Negra e Porto Ice são representações ilustrativas, conferir antes do uso. Validação do deploy Pages e do navegador pendente.
