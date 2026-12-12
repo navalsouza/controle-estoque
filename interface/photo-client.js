@@ -20,11 +20,29 @@ function validateArchive(x){check(x?.format==='estoque-homologacao-fotos-v1'&&Ar
  check(size<=totalLimit,'Histórico de fotos acima do limite.');return x;
 }
 
+// Strip APP1–APP15 and COM from the browser-generated JPEG header only.
+// The existing strict validator and server-side checks remain unchanged.
+function stripMetadata(value){
+ const b=Uint8Array.from(atob(value),c=>c.charCodeAt(0));
+ check(b[0]===255&&b[1]===216,'JPEG inválido.');
+ const out=[255,216];let i=2;
+ while(i<b.length-2){
+  const start=i;check(b[i++]===255,'JPEG inválido.');
+  while(i<b.length&&b[i]===255)i++;
+  const marker=b[i++];
+  if(marker===218){for(let j=start;j<b.length;j++)out.push(b[j]);return btoa(out.map(x=>String.fromCharCode(x)).join(''))}
+  check(marker!==217&&i+2<=b.length,'JPEG inválido.');
+  const len=b[i]*256+b[i+1];check(len>=2&&i+len<=b.length,'JPEG truncado.');
+  if(!(marker>=225&&marker<=239)&&marker!==254){for(let j=start;j<i+len;j++)out.push(b[j])}
+  i+=len;
+ }
+ throw Error('JPEG inválido.');
+}
 async function compress(file){
  check(file&&['image/jpeg','image/png','image/webp'].includes(file.type)&&file.size>0&&file.size<=12*1024*1024,'Escolha JPEG, PNG ou WebP de até 12 MB.');
  const img=await createImageBitmap(file);try{check(img.width>0&&img.height>0&&img.width*img.height<=50000000,'Imagem grande demais.');
  for(const side of [640,480,360,256,192]){const scale=Math.min(1,side/Math.max(img.width,img.height)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
- for(const q of [.83,.72,.60,.48]){const raw=canvas.toDataURL('image/jpeg',q).split(',')[1];if(raw?.length<=limit)return photo(raw)}}
+ for(const q of [.83,.72,.60,.48]){const raw=canvas.toDataURL('image/jpeg',q).split(',')[1];if(raw){const clean=stripMetadata(raw);if(clean.length<=limit)return photo(clean)}}}
  throw Error('Não foi possível reduzir a foto. Escolha outra.');
  }finally{img.close()}
 }
