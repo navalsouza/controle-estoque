@@ -23,6 +23,8 @@ jobs:
         run: node -e "require('./server/photo.js'); require('./server/photo.test.js')"
       - name: Testar operações e permissões do servidor de estoque
         run: node -e "require('./migration/legacy.js'); require('./migration/fifo.js'); require('./server/policy.js'); require('./server/service.js'); require('./server/d1-store.js'); require('./server/staging-fixture.js'); require('./server/staging.js'); require('./server/staging.test.js')"
+      - name: Testar isolamento e importação de produção
+        run: node tests/production-regression.mjs
       - name: Verificar sintaxe JavaScript
         run: find interface homologacao migration server -name '*.js' -print0 | xargs -0 -n 1 node --check
       - name: Validar build e biblioteca
