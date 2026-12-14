@@ -38,3 +38,5 @@ jobs:
           test -s dist/interface/index.html
           test -s dist/production/index.html
           test -s dist/production/setup.js
+          test -s dist/production/stock.html
+          test -s dist/production/stock.js
