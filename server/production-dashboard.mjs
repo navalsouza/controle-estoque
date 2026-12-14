@@ -424,6 +424,22 @@ function createProduction({verifyToken,today=day}={}){
     return json(200,{...prepared.summary,committed:true},allowed);
    }
    if(env.ENABLE_STOCK_API!=='true')return json(503,{error:'Operações reais bloqueadas.'},allowed);
+   if(action==='recoveryBackup'){
+    if(!admin)return json(403,{error:'Acesso administrativo necessário.'},allowed);
+    // One D1 batch: obtain a consistent point-in-time view of the three tables.
+    const [stock,accounts,media]=await db.batch([
+     db.prepare('SELECT revision,payload FROM stock_state WHERE id=1'),
+     db.prepare('SELECT subject,username,role,active,reimbursable,permissions,revision FROM stock_users ORDER BY subject LIMIT 1001'),
+     db.prepare('SELECT id,product_id AS productId,version,jpeg,actor,date FROM stock_photo_events ORDER BY seq')
+    ]);
+    check([stock,accounts,media].every(x=>x.success)&&stock.results.length===1&&accounts.results.length<=1000,'Cópia incompleta.');
+    const s=stock.results[0],state=JSON.parse(s.payload),replay=globalThis.EstoqueFIFO.replay(state);
+    const photos={format:'estoque-producao-fotos-v1',events:media.results};
+    globalThis.EstoquePhoto.validateArchive(photos,photos.format);
+    check(photos.events.every(e=>replay.products.some(p=>p.id===e.productId)),'Foto sem produto correspondente.');
+    check(accounts.results.some(u=>u.subject===principal.subject&&u.role==='admin'&&u.active===1&&u.revision===row.revision),'Perfil alterado durante conferência.');
+    return json(200,{format:'estoque-producao-recuperacao-v1',stock:{format:'estoque-producao-estoque-v1',revision:s.revision,state},users:accounts.results.map(u=>({...u,permissions:JSON.parse(u.permissions)})),photos},allowed);
+   }
    if(action==='users'||action==='saveUser'){
     if(!admin)return json(403,{error:'Acesso administrativo necessário.'},allowed);
     if(action==='users'){
