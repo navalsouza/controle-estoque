@@ -27,6 +27,8 @@ jobs:
         run: node tests/production-regression.mjs
       - name: Testar isolamento dos backups de produção no Drive
         run: node tests/production-drive-regression.mjs
+      - name: Restaurar backup fictício em SQLite isolado
+        run: node tests/production-recovery-regression.mjs
       - name: Verificar sintaxe JavaScript
         run: find interface homologacao migration server production -name '*.js' -print0 | xargs -0 -n 1 node --check
       - name: Verificar arquivo único do Worker
@@ -44,3 +46,4 @@ jobs:
           test -s dist/production/stock.js
           test -s dist/production/drive-backup.js
           test -s dist/production/drive-controller.js
+          test -s dist/production/recovery-format.js
