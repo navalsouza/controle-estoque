@@ -366,6 +366,8 @@ root.EstoquePhoto={create,photo,validateArchive,limit};
 const ORIGIN='https://controle-estoque-2u3.pages.dev';
 const CLIENT='813189699634-20sv95g6mqmlhtf5ahv2pplunvql7svg.apps.googleusercontent.com';
 const MAX=1800000;
+const readOnly=env=>env.ENABLE_PRODUCTION_READONLY==='true'&&env.ENABLE_PRODUCTION_SETUP==='true'&&env.ENABLE_PRODUCTION_IMPORT==='false'&&env.ENABLE_STOCK_API==='false';
+const mode=env=>env.ENABLE_STOCK_API==='true'?'enabled':readOnly(env)?'read-only':'disabled';
 const check=(ok,message)=>{if(!ok)throw Error(message)};
 const json=(status,body,origin)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...(origin?{'Access-Control-Allow-Origin':origin,'Vary':'Origin'}:{})}});
 const day=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>p.find(x=>x.type===k).value).join('-')};
@@ -394,7 +396,7 @@ function createProduction({verifyToken,today=day}={}){
  return {async fetch(req,env){
   const path=new URL(req.url).pathname,origin=req.headers.get('Origin'),allowed=origin===ORIGIN?ORIGIN:undefined;
   if(req.method==='GET'&&(path==='/'||path==='/health')){
-   try{const db=await productionDB(env);await db.prepare('SELECT id FROM stock_state LIMIT 1').first();await db.prepare('SELECT subject FROM stock_users LIMIT 1').first();await db.prepare('SELECT seq FROM stock_photo_events LIMIT 1').first();return json(200,{status:'ok',mode:'production',database:'connected',operations:env.ENABLE_STOCK_API==='true'?'enabled':'disabled'})}catch{return json(503,{status:'unavailable',mode:'production',operations:'disabled'})}
+   try{const db=await productionDB(env);await db.prepare('SELECT id FROM stock_state LIMIT 1').first();await db.prepare('SELECT subject FROM stock_users LIMIT 1').first();await db.prepare('SELECT seq FROM stock_photo_events LIMIT 1').first();return json(200,{status:'ok',mode:'production',database:'connected',operations:mode(env)})}catch{return json(503,{status:'unavailable',mode:'production',operations:'disabled'})}
   }
   if(path!=='/api/stock')return json(404,{error:'Rota inexistente.'});
   if(!allowed)return json(403,{error:'Origem não autorizada.'});
@@ -409,7 +411,7 @@ function createProduction({verifyToken,today=day}={}){
    const body=await readBody(req,MAX),input=body.input||{},action=body.action,store=globalThis.EstoqueD1Store.create(db);
    const row=await db.prepare('SELECT subject,username,role,active,reimbursable,permissions,revision FROM stock_users WHERE subject=?').bind(principal.subject).first();
    const admin=row?.role==='admin'&&row.active===1;
-   if(action==='identity')return json(200,{identity:'verified',subject:principal.subject,email:principal.email,profile:row?{subject:row.subject,username:row.username,role:row.role,active:row.active===1,reimbursable:row.reimbursable===1,permissions:JSON.parse(row.permissions),revision:row.revision}:null,operations:env.ENABLE_STOCK_API==='true'?'enabled':'disabled'},allowed);
+   if(action==='identity')return json(200,{identity:'verified',subject:principal.subject,email:principal.email,profile:row?{subject:row.subject,username:row.username,role:row.role,active:row.active===1,reimbursable:row.reimbursable===1,permissions:JSON.parse(row.permissions),revision:row.revision}:null,operations:mode(env)},allowed);
    if(action==='importPreview'||action==='importCommit'){
     if(!admin)return json(403,{error:'Acesso administrativo necessário.'},allowed);
     if(env.ENABLE_PRODUCTION_SETUP!=='true'||env.ENABLE_STOCK_API==='true')return json(409,{error:'Importação permitida somente durante preparação.'},allowed);
@@ -423,7 +425,9 @@ function createProduction({verifyToken,today=day}={}){
     check(result.success&&result.meta?.changes===1,'Importação não confirmada. Confira o estado antes de repetir.');
     return json(200,{...prepared.summary,committed:true},allowed);
    }
-   if(env.ENABLE_STOCK_API!=='true')return json(503,{error:'Operações reais bloqueadas.'},allowed);
+   if(env.ENABLE_STOCK_API!=='true'){
+    if(!readOnly(env)||!admin||!['home','stock','history','reports','ownReimbursements','users','backup','photoList','photoBackup','recoveryBackup'].includes(action))return json(503,{error:'Operações reais bloqueadas.'},allowed);
+   }
    if(action==='recoveryBackup'){
     if(!admin)return json(403,{error:'Acesso administrativo necessário.'},allowed);
     // One D1 batch: obtain a consistent point-in-time view of the three tables.
