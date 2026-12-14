@@ -28,7 +28,9 @@ jobs:
       - name: Verificar sintaxe JavaScript
         run: find interface homologacao migration server production -name '*.js' -print0 | xargs -0 -n 1 node --check
       - name: Verificar arquivo único do Worker
-        run: node --check server/production-dashboard.mjs
+        run: |
+          node --check server/production-dashboard.mjs
+          node server/build-production.mjs --check
       - name: Validar build e biblioteca
         run: |
           sh build-pages.sh
