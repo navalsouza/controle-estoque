@@ -68,6 +68,30 @@ export function createProduction({verifyToken,today=day}={}){
     return json(200,{...prepared.summary,committed:true},allowed);
    }
    if(env.ENABLE_STOCK_API!=='true')return json(503,{error:'Operações reais bloqueadas.'},allowed);
+   if(action==='users'||action==='saveUser'){
+    if(!admin)return json(403,{error:'Acesso administrativo necessário.'},allowed);
+    if(action==='users'){
+     const rows=await db.prepare("SELECT subject,username,role,active,reimbursable,permissions,revision FROM stock_users ORDER BY username LIMIT 100").all();
+     return json(200,{users:rows.results.map(u=>({...u,active:u.active===1,reimbursable:u.reimbursable===1,permissions:JSON.parse(u.permissions)}))},allowed);
+    }
+    const target=input.targetSubject;
+    check(typeof target==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(target)&&target!==principal.subject,'Identidade inválida.');
+    check(typeof input.active==='boolean'&&typeof input.reimbursable==='boolean','Perfil inválido.');
+    const flags=Object.fromEntries(['estoque','historico','compras','relatorios'].map(f=>[f,input.flags?.[f]===true]));
+    if(flags.compras)flags.estoque=true;
+    const old=await db.prepare('SELECT subject,username,role,active,reimbursable,permissions,revision FROM stock_users WHERE subject=?').bind(target).first();
+    let result;
+    if(old){
+     check(old.role==='usuario'&&Number.isSafeInteger(input.expectedRevision)&&input.expectedRevision===old.revision,'Cadastro protegido ou desatualizado.');
+     result=await db.prepare("UPDATE stock_users SET active=?,reimbursable=?,permissions=?,revision=revision+1 WHERE subject=? AND revision=? AND role='usuario' AND EXISTS(SELECT 1 FROM stock_users WHERE subject=? AND role='admin' AND active=1 AND revision=?)").bind(+input.active,+input.reimbursable,JSON.stringify(flags),target,old.revision,principal.subject,row.revision).run();
+    }else{
+     const name=input.displayName;
+     check(typeof name==='string'&&name.trim().length>=2&&name.trim().length<=80&&!/[\u0000-\u001f\u007f]/.test(name)&&input.expectedRevision===undefined,'Nome ou revisão inválida.');
+     result=await db.prepare("INSERT INTO stock_users(subject,username,role,active,reimbursable,permissions,revision) SELECT ?,?,'usuario',?,?,?,0 WHERE EXISTS(SELECT 1 FROM stock_users WHERE subject=? AND role='admin' AND active=1 AND revision=?) ON CONFLICT DO NOTHING").bind(target,name.trim(),+input.active,+input.reimbursable,JSON.stringify(flags),principal.subject,row.revision).run();
+    }
+    check(result.success&&result.meta?.changes===1,'Cadastro não confirmado. Atualize a lista.');
+    return json(200,{ok:true},allowed);
+   }
    if(['photoList','photoSave','photoBackup'].includes(action)){
     if(!row||row.active!==1||(!admin&&(action!=='photoList'||!(JSON.parse(row.permissions).estoque===true||JSON.parse(row.permissions).compras===true))))return json(403,{error:'Acesso às fotos não autorizado.'},allowed);
     const photos=globalThis.EstoquePhoto.create({db,principal,today,store,fixture:{assertFiction:state=>globalThis.EstoqueFIFO.replay(state)},format:'estoque-producao-fotos-v1'});
