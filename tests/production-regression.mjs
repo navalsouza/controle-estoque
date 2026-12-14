@@ -76,4 +76,20 @@ assert.equal((await call('importCommit',input,'a',origin,readonly)).status,400);
 assert.equal((await call('backup',{},'a',origin,{...readonly,ENABLE_PRODUCTION_IMPORT:'true'})).status,503);
 assert.equal((await call('backup',{},'a',origin,{...readonly,ENABLE_STOCK_API:undefined})).status,503);
 assert.equal(writes,1);
+const originalState=stored;
+const historical=structuredClone(archive);
+historical.Movimentacoes.push(
+ ['m1',45000,'ENTRADA','p1','Produto','un',5,2,10,'Admin teste','Entrada'],
+ ['m2',45000,'SAIDA','p1','Produto','un',1,2,2,'Admin teste','[FINALIDADE:CONSUMO_BARRACA] FIFO'],
+ ['m3',45000,'SAIDA','p1','Produto','un',1,2,2,'Funcionario teste','[FINALIDADE:REEMBOLSAVEL] FIFO']
+);
+historical.Reembolsos.push(['r1','g1',45000,'Funcionario teste','p1','Produto','un',1,2,2,'PENDENTE',null,'','m3']);
+stored={revision:0,payload:JSON.stringify(globalThis.EstoqueFIFO.empty(globalThis.EstoqueLegacy.importArchive(historical),cutover))};
+const month=new Date((45000-25569)*86400000).toISOString().slice(0,7);
+const response=await call('reports',{month},'a',origin,readonly);assert.equal(response.status,200);
+const report=await response.json();assert.equal(report.newOnly,false);assert.equal(report.purchases,0);assert.equal(report.legacy.purchases,1000);assert.equal(report.legacy.entries,1);assert.equal(report.legacy.exits,2);assert.equal(report.legacy.businessConsumption,200);assert.equal(report.legacy.reimbursableConsumption,200);assert.equal(report.legacy.pendingReimbursements,200);
+users.u.username='Funcionario teste';users.u.permissions='{"relatorios":true}';
+const scoped=await (await call('reports',{month},'u',origin,live)).json();assert.equal(scoped.scope,'own');assert.equal(scoped.legacy.purchases,0);assert.equal(scoped.legacy.businessConsumption,0);assert.equal(scoped.legacy.reimbursableConsumption,200);
+stored=originalState;
+assert.equal(writes,1);
 console.log('Produção: isolamento, autenticação, importação única e acesso às fotos verificados em banco simulado.');
