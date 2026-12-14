@@ -1,0 +1,75 @@
+// Dedicated production entrypoint. Never deploy to the staging Worker.
+import '../migration/legacy.js';
+import '../migration/fifo.js';
+import './policy.js';
+import './google-identity.js';
+import './service.js';
+import './d1-store.js';
+
+const ORIGIN='https://controle-estoque-2u3.pages.dev';
+const CLIENT='813189699634-20sv95g6mqmlhtf5ahv2pplunvql7svg.apps.googleusercontent.com';
+const MAX=1800000;
+const check=(ok,message)=>{if(!ok)throw Error(message)};
+const json=(status,body,origin)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...(origin?{'Access-Control-Allow-Origin':origin,'Vary':'Origin'}:{})}});
+const day=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>p.find(x=>x.type===k).value).join('-')};
+const hash=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),x=>x.toString(16).padStart(2,'0')).join('');
+async function readBody(req,max){
+ const reader=req.body?.getReader();check(reader,'Corpo ausente.');
+ const decoder=new TextDecoder('utf-8',{fatal:true});let size=0,raw='';
+ while(true){const part=await reader.read();if(part.done)break;size+=part.value.length;if(size>max){await reader.cancel();throw Error('Requisição grande demais.')}raw+=decoder.decode(part.value,{stream:true})}
+ const b=JSON.parse(raw+decoder.decode());check(b&&typeof b.action==='string'&&(b.input===undefined||(b.input&&typeof b.input==='object'&&!Array.isArray(b.input))),'Requisição inválida.');return b;
+}
+async function productionDB(env){
+ const row=await env.STOCK_DB.prepare("SELECT environment FROM stock_environment WHERE id=1").first();
+ check(row?.environment==='production','Banco de produção não identificado.');return env.STOCK_DB;
+}
+async function prepareImport(input,today){
+ check(typeof input.cutover==='string'&&input.cutover===today,'Data de transição deve ser a data atual em São Paulo.');
+ const archive=globalThis.EstoqueLegacy.importArchive(input.archive);
+ const state=globalThis.EstoqueFIFO.empty(archive,input.cutover);
+ const replay=globalThis.EstoqueFIFO.replay(state);
+ const payload=JSON.stringify(state),bytes=new TextEncoder().encode(payload).length;
+ check(bytes<=MAX,'Histórico excede limite do armazenamento atual.');
+ return {state,payload,summary:{hash:await hash(payload),bytes,counts:archive.counts,inventoryCents:archive.inventoryCents,quarantineCents:archive.quarantineCents,warnings:archive.warnings,positiveOrphans:archive.quarantine.filter(x=>x.remaining>0).length,balances:replay.balances.length}};
+}
+export function createProduction({verifyToken,today=day}={}){
+ let identity;
+ return {async fetch(req,env){
+  const path=new URL(req.url).pathname,origin=req.headers.get('Origin'),allowed=origin===ORIGIN?ORIGIN:undefined;
+  if(req.method==='GET'&&(path==='/'||path==='/health')){
+   try{const db=await productionDB(env);await db.prepare('SELECT id FROM stock_state LIMIT 1').first();await db.prepare('SELECT subject FROM stock_users LIMIT 1').first();await db.prepare('SELECT seq FROM stock_photo_events LIMIT 1').first();return json(200,{status:'ok',mode:'production',database:'connected',operations:env.ENABLE_STOCK_API==='true'?'enabled':'disabled'})}catch{return json(503,{status:'unavailable',mode:'production',operations:'disabled'})}
+  }
+  if(path!=='/api/stock')return json(404,{error:'Rota inexistente.'});
+  if(!allowed)return json(403,{error:'Origem não autorizada.'});
+  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':allowed,'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'Authorization, Content-Type','Vary':'Origin','Cache-Control':'no-store'}});
+  if(req.method!=='POST')return json(405,{error:'Método não permitido.'},allowed);
+  if(env.ENABLE_PRODUCTION_SETUP!=='true'&&env.ENABLE_STOCK_API!=='true')return json(503,{error:'API de produção bloqueada.'},allowed);
+  const token=req.headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_.-]{1,8192})$/)?.[1];if(!token)return json(401,{error:'Autenticação necessária.'},allowed);
+  let principal;try{identity??=globalThis.EstoqueGoogleIdentity.create({clientId:CLIENT});principal=await (verifyToken||identity.verify)(token);check(/^[A-Za-z0-9_-]{1,80}$/.test(principal.subject),'Identidade inválida.')}catch{return json(401,{error:'Sessão inválida.'},allowed)}
+  if(!req.headers.get('Content-Type')?.startsWith('application/json'))return json(415,{error:'Formato inválido.'},allowed);
+  let db;try{db=await productionDB(env)}catch{return json(503,{error:'Banco de produção indisponível.'},allowed)}
+  try{
+   const body=await readBody(req,MAX),input=body.input||{},action=body.action,store=globalThis.EstoqueD1Store.create(db);
+   const row=await db.prepare('SELECT subject,username,role,active,reimbursable,permissions,revision FROM stock_users WHERE subject=?').bind(principal.subject).first();
+   const admin=row?.role==='admin'&&row.active===1;
+   if(action==='identity')return json(200,{identity:'verified',subject:principal.subject,email:principal.email,profile:row?{subject:row.subject,username:row.username,role:row.role,active:row.active===1,reimbursable:row.reimbursable===1,permissions:JSON.parse(row.permissions),revision:row.revision}:null,operations:env.ENABLE_STOCK_API==='true'?'enabled':'disabled'},allowed);
+   if(action==='importPreview'||action==='importCommit'){
+    if(!admin)return json(403,{error:'Acesso administrativo necessário.'},allowed);
+    if(env.ENABLE_PRODUCTION_SETUP!=='true'||env.ENABLE_STOCK_API==='true')return json(409,{error:'Importação permitida somente durante preparação.'},allowed);
+    check(!(await store.read()),'Estoque já inicializado. Nenhum dado substituído.');
+    const prepared=await prepareImport(input,today());
+    if(action==='importPreview')return json(200,{...prepared.summary,committed:false},allowed);
+    if(env.ENABLE_PRODUCTION_IMPORT!=='true')return json(409,{error:'Gravação de importação desativada.'},allowed);
+    check(input.expectedHash===prepared.summary.hash,'Arquivo diferente da conferência.');
+    check(prepared.summary.positiveOrphans===0,'Existem lotes órfãos com saldo. Reconcilie antes de importar.');
+    const result=await db.prepare("INSERT INTO stock_state(id,revision,payload) SELECT 1,0,? WHERE EXISTS(SELECT 1 FROM stock_users WHERE subject=? AND role='admin' AND active=1 AND revision=?) AND EXISTS(SELECT 1 FROM stock_environment WHERE id=1 AND environment='production') ON CONFLICT(id) DO NOTHING").bind(prepared.payload,principal.subject,row.revision).run();
+    check(result.success&&result.meta?.changes===1,'Importação não confirmada. Confira o estado antes de repetir.');
+    return json(200,{...prepared.summary,committed:true},allowed);
+   }
+   if(env.ENABLE_STOCK_API!=='true')return json(503,{error:'Operações reais bloqueadas.'},allowed);
+   const service=globalThis.EstoqueService.create({verifySession:async()=>principal,store,today});
+   return json(200,await service.execute(token,action,input),allowed);
+  }catch{return json(400,{error:'Operação recusada. Confira arquivo, permissão, revisão e saldo.'},allowed)}
+ }};
+}
+export default createProduction();
