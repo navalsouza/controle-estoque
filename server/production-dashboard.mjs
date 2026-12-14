@@ -454,7 +454,8 @@ function createProduction({verifyToken,today=day}={}){
     return json(200,await photos.execute(action,input),allowed);
    }
    const service=globalThis.EstoqueService.create({verifySession:async()=>principal,store,today});
-   return json(200,await service.execute(token,action,input),allowed);
+   const result=await service.execute(token,action,input);
+   return json(200,action==='backup'?{...result,format:'estoque-producao-estoque-v1'}:result,allowed);
   }catch{return json(400,{error:'Operação recusada. Confira arquivo, permissão, revisão e saldo.'},allowed)}
  }};
 }
