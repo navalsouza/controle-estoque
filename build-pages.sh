@@ -9,5 +9,5 @@ cp preview/index.html preview/app.js dist/preview/
 cp pilot/index.html pilot/app.js pilot/config.js dist/pilot/
 for name in legacy fifo sync drive cloud-session google-auth; do cp "migration/$name.js" dist/migration/; done
 mkdir -p dist/production
-cp production/index.html production/setup.js dist/production/
+cp production/index.html production/setup.js production/stock.html production/stock.js dist/production/
 printf '/ /preview/ 302\n' > dist/_redirects
