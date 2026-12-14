@@ -251,7 +251,7 @@ function create({verifySession,store,today,engine=root.EstoqueFIFO}){
     const moves=r.moves.filter(x=>x.date.startsWith(month)&&(admin||x.actor===user.username)),sum=a=>a.reduce((n,x)=>n+x.cost,0);
     return {month,scope:admin?'all':'own',newOnly:true,entries:moves.filter(x=>x.type==='ENTRADA').length,exits:moves.filter(x=>x.type==='SAIDA').length,purchases:sum(moves.filter(x=>x.type==='ENTRADA')),businessConsumption:sum(moves.filter(x=>x.purpose==='BUSINESS')),reimbursableConsumption:sum(moves.filter(x=>x.purpose==='REIMBURSABLE')),personalConsumption:sum(moves.filter(x=>x.purpose==='PERSONAL')),reimbursementsReceived:sum(r.reimbursements.filter(x=>x.paidDate?.startsWith(month)&&(admin||x.actor===user.username))),pendingReimbursements:sum(r.reimbursements.filter(x=>x.date.slice(0,7)<=month&&(!x.paidDate||x.paidDate.slice(0,7)>month)&&(admin||x.actor===user.username)))};
    }
-   if(action==='ownReimbursements'){return {items:r.legacyReimbursements.concat(r.reimbursements).filter(x=>admin||x.actor===user.username).map(x=>({id:x.id,date:x.date,productId:x.productId,cost:x.cost,status:x.status,paidDate:x.paidDate||null}))}}
+   if(action==='ownReimbursements'){return {items:r.legacyReimbursements.concat(r.reimbursements).filter(x=>admin||x.actor===user.username).map(x=>({id:x.id,date:x.date,productId:x.productId,cost:x.cost,status:x.status,paidDate:x.paidDate||null,legacy:x.legacy===true,...(x.legacy?{groupId:x.groupId}:{})}))}}
    if(action==='backup')return {format:'estoque-admin-pilot-v1',state:clone(state),revision:current.revision};
    const requestId=safeId(input.requestId),id=safeId(user.subject+'-'+(action==='withdrawBatch'?'batch-':'')+requestId),date=today(),actor=user.username;let commands=[];
    if(action==='withdraw')commands=[{id,date,type:'exit',productId:safeId(input.productId),quantity:input.quantity,actor,purpose:input.purpose}];
@@ -268,8 +268,8 @@ function create({verifySession,store,today,engine=root.EstoqueFIFO}){
    if(action==='settle')commands=[input.groupId?{id,date,type:'settleLegacyGroup',groupId:safeId(input.groupId),actor}:{id,date,type:'settle',reimbursementId:safeId(input.reimbursementId),actor}];
    if(action==='shopping'){check(Array.isArray(input.items)&&input.items.length>0&&input.items.length<=100,'Compra inválida.');commands=input.items.map((x,i)=>({id:safeId(id+'-'+i),date,type:'entry',productId:safeId(x.productId),lotId:safeId(id+'-'+i),quantity:x.quantity,unitCents:x.unitCents,actor}))}
    check(commands.length,'Operação não implementada.');const existing=commands.map(c=>state.events.find(e=>e.id===c.id));
-   if(action==='withdrawBatch'&&existing.some(Boolean))check(!state.events.some(e=>e.id===id+'-'+commands.length),'Repetição com quantidade de itens diferente.');
-   if(existing.some(Boolean)){check(existing.every((e,i)=>e&&JSON.stringify(e)===JSON.stringify(['withdrawBatch','productEdit'].includes(action)?{...commands[i],date:e.date}:commands[i])),'Repetição com dados diferentes.');return {ok:true,replayed:true}}
+   if(['withdrawBatch','shopping'].includes(action)&&existing.some(Boolean))check(!state.events.some(e=>e.id===id+'-'+commands.length),'Repetição com quantidade de itens diferente.');
+   if(existing.some(Boolean)){check(existing.every((e,i)=>e&&JSON.stringify(e)===JSON.stringify({...commands[i],date:e.date})),'Repetição com dados diferentes.');return {ok:true,replayed:true}}
    if(action==='productEdit')check(Number.isSafeInteger(input.expectedRevision)&&input.expectedRevision===current.revision,'Cadastro desatualizado. Atualize antes de salvar.');
    let next=state;for(const c of commands)next=engine.apply(next,c);
    if(!await store.commit({subject:user.subject,profileRevision:current.profileRevision??null,expectedRevision:current.revision,next,authorizedUser:user,action})){const error=Error('Conflito de versão ou alteração de permissão. Atualize e confira antes de repetir.');error.code='STATE_CONFLICT';throw error}
@@ -424,6 +424,30 @@ function createProduction({verifyToken,today=day}={}){
     return json(200,{...prepared.summary,committed:true},allowed);
    }
    if(env.ENABLE_STOCK_API!=='true')return json(503,{error:'Operações reais bloqueadas.'},allowed);
+   if(action==='users'||action==='saveUser'){
+    if(!admin)return json(403,{error:'Acesso administrativo necessário.'},allowed);
+    if(action==='users'){
+     const rows=await db.prepare("SELECT subject,username,role,active,reimbursable,permissions,revision FROM stock_users ORDER BY username LIMIT 100").all();
+     return json(200,{users:rows.results.map(u=>({...u,active:u.active===1,reimbursable:u.reimbursable===1,permissions:JSON.parse(u.permissions)}))},allowed);
+    }
+    const target=input.targetSubject;
+    check(typeof target==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(target)&&target!==principal.subject,'Identidade inválida.');
+    check(typeof input.active==='boolean'&&typeof input.reimbursable==='boolean','Perfil inválido.');
+    const flags=Object.fromEntries(['estoque','historico','compras','relatorios'].map(f=>[f,input.flags?.[f]===true]));
+    if(flags.compras)flags.estoque=true;
+    const old=await db.prepare('SELECT subject,username,role,active,reimbursable,permissions,revision FROM stock_users WHERE subject=?').bind(target).first();
+    let result;
+    if(old){
+     check(old.role==='usuario'&&Number.isSafeInteger(input.expectedRevision)&&input.expectedRevision===old.revision,'Cadastro protegido ou desatualizado.');
+     result=await db.prepare("UPDATE stock_users SET active=?,reimbursable=?,permissions=?,revision=revision+1 WHERE subject=? AND revision=? AND role='usuario' AND EXISTS(SELECT 1 FROM stock_users WHERE subject=? AND role='admin' AND active=1 AND revision=?)").bind(+input.active,+input.reimbursable,JSON.stringify(flags),target,old.revision,principal.subject,row.revision).run();
+    }else{
+     const name=input.displayName;
+     check(typeof name==='string'&&name.trim().length>=2&&name.trim().length<=80&&!/[\u0000-\u001f\u007f]/.test(name)&&input.expectedRevision===undefined,'Nome ou revisão inválida.');
+     result=await db.prepare("INSERT INTO stock_users(subject,username,role,active,reimbursable,permissions,revision) SELECT ?,?,'usuario',?,?,?,0 WHERE EXISTS(SELECT 1 FROM stock_users WHERE subject=? AND role='admin' AND active=1 AND revision=?) ON CONFLICT DO NOTHING").bind(target,name.trim(),+input.active,+input.reimbursable,JSON.stringify(flags),principal.subject,row.revision).run();
+    }
+    check(result.success&&result.meta?.changes===1,'Cadastro não confirmado. Atualize a lista.');
+    return json(200,{ok:true},allowed);
+   }
    if(['photoList','photoSave','photoBackup'].includes(action)){
     if(!row||row.active!==1||(!admin&&(action!=='photoList'||!(JSON.parse(row.permissions).estoque===true||JSON.parse(row.permissions).compras===true))))return json(403,{error:'Acesso às fotos não autorizado.'},allowed);
     const photos=globalThis.EstoquePhoto.create({db,principal,today,store,fixture:{assertFiction:state=>globalThis.EstoqueFIFO.replay(state)},format:'estoque-producao-fotos-v1'});
