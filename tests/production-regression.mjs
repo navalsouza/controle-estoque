@@ -5,7 +5,7 @@ const admin={subject:'a',username:'Admin teste',role:'admin',active:1,reimbursab
 const users={a:admin,u:{...admin,subject:'u',role:'usuario'}};
 let environment='production',stored=null,writes=0;
 const photoEvents=[];
-const db={prepare(sql){return {all:async()=>({results:structuredClone(sql.includes('FROM stock_users')?Object.values(users):photoEvents)}),first:async()=>sql.includes('stock_environment')?{environment}:sql.includes('SELECT revision,payload')?stored:null,bind(...args){return {first:async()=>users[args[0]]||null,run:async()=>{if(sql.startsWith('INSERT INTO stock_users')){const [subject,username,active,reimbursable,permissions,actor,rev]=args;if(users[subject]||users[actor]?.revision!==rev||users[actor]?.role!=='admin')return {success:true,meta:{changes:0}};users[subject]={subject,username,active,reimbursable,permissions,role:'usuario',revision:0};return {success:true,meta:{changes:1}}}
+const db={async batch(){return [{success:true,results:stored?[stored]:[]},{success:true,results:Object.values(users).map(u=>({...u}))},{success:true,results:photoEvents}]},prepare(sql){return {all:async()=>({results:structuredClone(sql.includes('FROM stock_users')?Object.values(users):photoEvents)}),first:async()=>sql.includes('stock_environment')?{environment}:sql.includes('SELECT revision,payload')?stored:null,bind(...args){return {first:async()=>users[args[0]]||null,run:async()=>{if(sql.startsWith('INSERT INTO stock_users')){const [subject,username,active,reimbursable,permissions,actor,rev]=args;if(users[subject]||users[actor]?.revision!==rev||users[actor]?.role!=='admin')return {success:true,meta:{changes:0}};users[subject]={subject,username,active,reimbursable,permissions,role:'usuario',revision:0};return {success:true,meta:{changes:1}}}
 if(sql.startsWith('UPDATE stock_users')){const [active,reimbursable,permissions,subject,rev,actor,ar]=args;const u=users[subject];if(!u||u.role!=='usuario'||u.revision!==rev||users[actor]?.revision!==ar)return {success:true,meta:{changes:0}};Object.assign(u,{active,reimbursable,permissions,revision:rev+1});return {success:true,meta:{changes:1}}}
 assert.match(sql,/INSERT INTO stock_state/);if(stored||environment!=='production'||args[1]!=='a'||args[2]!==0)return {success:true,meta:{changes:0}};stored={revision:0,payload:args[0]};writes++;return {success:true,meta:{changes:1}}}}}}}};
 const env={STOCK_DB:db,ENABLE_PRODUCTION_SETUP:'true'};
@@ -62,4 +62,8 @@ assert.equal((await call('saveUser',{...newUser,expectedRevision:0,active:false}
 assert.equal(users.new.active,0);
 assert.equal((await call('saveUser',{...newUser,expectedRevision:0},'a',origin,live)).status,400);
 assert.equal((await (await call('users',{},'a',origin,live)).json()).users.length,3);
+assert.equal((await call('recoveryBackup',{},'u',origin,live)).status,403);
+assert.equal((await call('recoveryBackup')).status,503);
+const full=await (await call('recoveryBackup',{},'a',origin,live)).json();
+assert.equal(full.format,'estoque-producao-recuperacao-v1');assert.equal(full.users.length,3);assert.equal(full.stock.revision,0);assert.deepEqual(full.photos.events,[]);
 console.log('Produção: isolamento, autenticação, importação única e acesso às fotos verificados em banco simulado.');
