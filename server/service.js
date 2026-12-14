@@ -2,7 +2,7 @@
  * No raw snapshots or credentials are returned to non-administrators. */
 (function(root){'use strict';
 const check=(x,m)=>{if(!x)throw Error(m)},clone=x=>JSON.parse(JSON.stringify(x));
-function create({verifySession,store,today,engine=root.EstoqueFIFO}){
+function create({verifySession,store,today,engine=root.EstoqueFIFO,includeLegacyReports=false}){
  check(typeof verifySession==='function'&&typeof store?.lookupUser==='function'&&typeof store?.read==='function'&&typeof store?.commit==='function'&&typeof today==='function','Configuração de servidor incompleta.');
  const policy=root.EstoqueServerPolicy.create({verifySession,lookupUser:s=>store.lookupUser(s)});
  const safeId=x=>{check(typeof x==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(x),'ID inválido.');return x};
@@ -23,7 +23,16 @@ function create({verifySession,store,today,engine=root.EstoqueFIFO}){
    if(action==='reports'){
     const month=input.month;check(typeof month==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(month),'Competência inválida.');
     const moves=r.moves.filter(x=>x.date.startsWith(month)&&(admin||x.actor===user.username)),sum=a=>a.reduce((n,x)=>n+x.cost,0);
-    return {month,scope:admin?'all':'own',newOnly:true,entries:moves.filter(x=>x.type==='ENTRADA').length,exits:moves.filter(x=>x.type==='SAIDA').length,purchases:sum(moves.filter(x=>x.type==='ENTRADA')),businessConsumption:sum(moves.filter(x=>x.purpose==='BUSINESS')),reimbursableConsumption:sum(moves.filter(x=>x.purpose==='REIMBURSABLE')),personalConsumption:sum(moves.filter(x=>x.purpose==='PERSONAL')),reimbursementsReceived:sum(r.reimbursements.filter(x=>x.paidDate?.startsWith(month)&&(admin||x.actor===user.username))),pendingReimbursements:sum(r.reimbursements.filter(x=>x.date.slice(0,7)<=month&&(!x.paidDate||x.paidDate.slice(0,7)>month)&&(admin||x.actor===user.username)))};
+    const legacySummary=()=>{
+     const legacy=state.archive.raw.Movimentacoes.slice(1).filter(x=>x[0]).map(x=>({
+      date:new Date((Math.floor(x[1])-25569)*86400000).toISOString().slice(0,10),
+      type:x[2],cost:Math.round(x[8]*100),actor:String(x[9]),
+      purpose:({'CONSUMO_BARRACA':'BUSINESS','REEMBOLSAVEL':'REIMBURSABLE','PESSOAL':'PERSONAL'})[String(x[10]||'').match(/\[FINALIDADE:([^\]]+)\]/)?.[1]]||'UNCLASSIFIED'
+     })).filter(x=>x.date.startsWith(month)&&(admin||x.actor===user.username));
+     const exits=legacy.filter(x=>x.type==='SAIDA'),entries=legacy.filter(x=>x.type==='ENTRADA'),reimbursements=r.legacyReimbursements.filter(x=>admin||x.actor===user.username);
+     return {entries:entries.length,exits:exits.length,purchases:sum(entries),businessConsumption:sum(exits.filter(x=>x.purpose==='BUSINESS')),reimbursableConsumption:sum(exits.filter(x=>x.purpose==='REIMBURSABLE')),personalConsumption:sum(exits.filter(x=>x.purpose==='PERSONAL')),unclassifiedConsumption:sum(exits.filter(x=>x.purpose==='UNCLASSIFIED')),otherMovements:legacy.filter(x=>!['ENTRADA','SAIDA'].includes(x.type)).length,reimbursementsReceived:sum(reimbursements.filter(x=>x.paidDate?.startsWith(month))),pendingReimbursements:sum(reimbursements.filter(x=>x.date.slice(0,7)<=month&&(!x.paidDate||x.paidDate.slice(0,7)>month)))};
+    };
+    return {month,scope:admin?'all':'own',newOnly:!includeLegacyReports,...(includeLegacyReports?{legacy:legacySummary()}:{}),entries:moves.filter(x=>x.type==='ENTRADA').length,exits:moves.filter(x=>x.type==='SAIDA').length,purchases:sum(moves.filter(x=>x.type==='ENTRADA')),businessConsumption:sum(moves.filter(x=>x.purpose==='BUSINESS')),reimbursableConsumption:sum(moves.filter(x=>x.purpose==='REIMBURSABLE')),personalConsumption:sum(moves.filter(x=>x.purpose==='PERSONAL')),reimbursementsReceived:sum(r.reimbursements.filter(x=>x.paidDate?.startsWith(month)&&(admin||x.actor===user.username))),pendingReimbursements:sum(r.reimbursements.filter(x=>x.date.slice(0,7)<=month&&(!x.paidDate||x.paidDate.slice(0,7)>month)&&(admin||x.actor===user.username)))};
    }
    if(action==='ownReimbursements'){return {items:r.legacyReimbursements.concat(r.reimbursements).filter(x=>admin||x.actor===user.username).map(x=>({id:x.id,date:x.date,productId:x.productId,cost:x.cost,status:x.status,paidDate:x.paidDate||null,legacy:x.legacy===true,...(x.legacy?{groupId:x.groupId}:{})}))}}
    if(action==='backup')return {format:'estoque-admin-pilot-v1',state:clone(state),revision:current.revision};
