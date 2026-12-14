@@ -1,0 +1,24 @@
+name: Verificações de homologação
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Testar catálogo
+        run: node tests/catalog-regression.mjs
+      - name: Verificar sintaxe JavaScript
+        run: find interface homologacao migration -name '*.js' -exec node --check {} \;
+      - name: Validar build e biblioteca
+        run: |
+          sh build-pages.sh
+          test "$(find dist/interface/product-images -name '*.jpg' | wc -l)" -eq 62
+          test -s dist/interface/index.html
