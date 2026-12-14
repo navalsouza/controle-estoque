@@ -117,7 +117,7 @@ export function createProduction({verifyToken,today=day}={}){
     const photos=globalThis.EstoquePhoto.create({db,principal,today,store,fixture:{assertFiction:state=>globalThis.EstoqueFIFO.replay(state)},format:'estoque-producao-fotos-v1'});
     return json(200,await photos.execute(action,input),allowed);
    }
-   const service=globalThis.EstoqueService.create({verifySession:async()=>principal,store,today});
+   const service=globalThis.EstoqueService.create({verifySession:async()=>principal,store,today,includeLegacyReports:true});
    const result=await service.execute(token,action,input);
    return json(200,action==='backup'?{...result,format:'estoque-producao-estoque-v1'}:result,allowed);
   }catch{return json(400,{error:'Operação recusada. Confira arquivo, permissão, revisão e saldo.'},allowed)}
