@@ -5,6 +5,7 @@ import './policy.js';
 import './google-identity.js';
 import './service.js';
 import './d1-store.js';
+import './photo.js';
 
 const ORIGIN='https://controle-estoque-2u3.pages.dev';
 const CLIENT='813189699634-20sv95g6mqmlhtf5ahv2pplunvql7svg.apps.googleusercontent.com';
@@ -67,6 +68,11 @@ export function createProduction({verifyToken,today=day}={}){
     return json(200,{...prepared.summary,committed:true},allowed);
    }
    if(env.ENABLE_STOCK_API!=='true')return json(503,{error:'Operações reais bloqueadas.'},allowed);
+   if(['photoList','photoSave','photoBackup'].includes(action)){
+    if(!row||row.active!==1||(!admin&&(action!=='photoList'||!(JSON.parse(row.permissions).estoque===true||JSON.parse(row.permissions).compras===true))))return json(403,{error:'Acesso às fotos não autorizado.'},allowed);
+    const photos=globalThis.EstoquePhoto.create({db,principal,today,store,fixture:{assertFiction:state=>globalThis.EstoqueFIFO.replay(state)},format:'estoque-producao-fotos-v1'});
+    return json(200,await photos.execute(action,input),allowed);
+   }
    const service=globalThis.EstoqueService.create({verifySession:async()=>principal,store,today});
    return json(200,await service.execute(token,action,input),allowed);
   }catch{return json(400,{error:'Operação recusada. Confira arquivo, permissão, revisão e saldo.'},allowed)}
