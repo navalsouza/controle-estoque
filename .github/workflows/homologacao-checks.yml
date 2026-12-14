@@ -17,6 +17,8 @@ jobs:
         run: node tests/catalog-regression.mjs
       - name: Testar migração e FIFO
         run: node tests/migration-regression.mjs
+      - name: Testar backups e recuperação simulada
+        run: node tests/backup-regression.mjs
       - name: Verificar sintaxe JavaScript
         run: find interface homologacao migration -name '*.js' -exec node --check {} \;
       - name: Validar build e biblioteca
