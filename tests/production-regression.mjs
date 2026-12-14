@@ -42,6 +42,8 @@ assert.equal(writes,1);
 assert.equal((await call('stock')).status,503);
 assert.equal((await call('photoList')).status,503);
 const live={STOCK_DB:db,ENABLE_STOCK_API:'true'};
+assert.equal((await (await call('backup',{},'a',origin,live)).json()).format,'estoque-producao-estoque-v1');
+assert.notEqual((await call('backup',{},'u',origin,live)).status,200);
 assert.equal((await call('photoList',{},'u',origin,live)).status,403);
 assert.equal((await call('photoBackup',{},'u',origin,live)).status,403);
 assert.equal((await call('photoSave',{},'u',origin,live)).status,403);
