@@ -70,7 +70,9 @@ export function createProduction({verifyToken,today=day}={}){
     return json(200,{...prepared.summary,committed:true},allowed);
    }
    if(env.ENABLE_STOCK_API!=='true'){
-    if(!readOnly(env)||!admin||!['home','stock','history','reports','ownReimbursements','users','backup','photoList','photoBackup','recoveryBackup'].includes(action))return json(503,{error:'Operações reais bloqueadas.'},allowed);
+    const reads=admin?['home','stock','history','reports','ownReimbursements','users','backup','photoList','photoBackup','recoveryBackup']:['home','stock','history','reports','ownReimbursements','photoList'];
+    if(!readOnly(env)||row?.active!==1||!reads.includes(action))return json(503,{error:'Operações reais bloqueadas.'},allowed);
+    // Existing service and photo authorization still enforce the individual profile.
    }
    if(action==='recoveryBackup'){
     if(!admin)return json(403,{error:'Acesso administrativo necessário.'},allowed);
