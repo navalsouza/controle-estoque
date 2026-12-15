@@ -32,3 +32,11 @@ node server/restore-recovery.mjs backup-completo.json recuperacao.sqlite
 ```
 A ferramenta valida SHA-256, recria as tabelas e proteções, restaura registros e confere novamente o hash e a integridade SQLite. Recusa qualquer arquivo de destino existente. O banco gerado é marcado como recovery e não pode ser usado diretamente pelo Worker de produção. Não enviar o arquivo ou seu conteúdo ao GitHub. Excluir as cópias de teste quando não forem necessárias, conforme a política de retenção.
 O ensaio local não substitui a recuperação e validação em D1 separado. Não restaurar sobre o banco ativo. O teste automatizado usa exclusivamente dados fictícios.
+
+## 7. Backup automático complementar em R2 (opcional)
+- Criar bucket privado dedicado `controle-estoque-backups-producao`, classe Standard, sem domínio público nem r2.dev. Conferir custos e limites do plano antes de ativar R2; não é obrigatório para o aplicativo.
+- Após testes aprovados, implantar o Worker unificado atualizado, mantendo todas as variáveis de operação atuais. Associar somente ao Worker de produção o bucket por `STOCK_BACKUPS`. Não compartilhar a associação com previews.
+- Adicionar `ENABLE_PRODUCTION_AUTO_BACKUP=true` exclusivamente em produção e um Cron Trigger `0 * * * *` (UTC). Sem essa variável exatamente true a rotina não grava nada. Não existe rota HTTP para disparar ou ler o backup.
+- Cada execução lê estoque, contas e fotos num batch D1, valida e gera envelope compatível com restauração local. O objeto usa data UTC e hash SHA-256; criação condicional impede sobrescrita. A leitura posterior confere o conteúdo. Nenhuma exclusão automática. Não escrever dados de produção em logs ou no GitHub.
+- Conferir execução real em Observability (stock-auto-backup saved/unchanged), objeto privado e restauração local de um arquivo baixado. O limite de CPU de Cron no Workers Free pode impedir a execução; se falhar, desativar a variável e manter os backups existentes até decidir alternativa. Monitorar tamanho, consumo e retenção; não configurar cobrança adicional, expiração ou upgrade sem aprovação do responsável.
+- Desativação: definir a variável como false e remover o cron se desejado. Não apagar o bucket nem modificar estoque. R2 e D1 compartilham o provedor; manter também as cópias externas no Drive e as recuperações completas locais.
