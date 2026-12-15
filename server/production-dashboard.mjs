@@ -363,8 +363,34 @@ function create({db,principal,today,store,fixture,format='estoque-homologacao-fo
 root.EstoquePhoto={create,photo,validateArchive,limit};
 })(globalThis);
 
+// Source: production/recovery-format.js
+/* Complete recovery format; used by the browser and the offline recovery utility. */
+(function(root){'use strict';
+const check=(v,m)=>{if(!v)throw Error(m)};
+function validate(b,{replay,validatePhotos}){
+ check(b?.format==='estoque-producao-recuperacao-v1'&&b.stock?.format==='estoque-producao-estoque-v1'&&Number.isSafeInteger(b.stock.revision)&&b.stock.revision>=0,'Backup de recuperação incompatível.');
+ const r=replay(b.stock.state);
+ check(b.photos?.format==='estoque-producao-fotos-v1','Fotos incompatíveis.');validatePhotos(b.photos);
+ const ids=new Set(r.products.map(p=>p.id));check(b.photos.events.every(e=>ids.has(e.productId)),'Foto sem produto correspondente.');
+ check(Array.isArray(b.users)&&b.users.length>0&&b.users.length<=1000,'Lista de usuários inválida.');
+ const subjects=new Set(),names=new Set();
+ for(const u of b.users){
+  check(typeof u.subject==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(u.subject)&&!subjects.has(u.subject),'Identidade inválida ou duplicada.');
+  check(typeof u.username==='string'&&u.username.trim().length>=2&&u.username.length<=80&&!/[\u0000-\u001f\u007f]/.test(u.username)&&!names.has(u.username.toLowerCase()),'Nome inválido ou duplicado.');
+  check(['admin','usuario'].includes(u.role)&&[0,1].includes(u.active)&&[0,1].includes(u.reimbursable)&&Number.isSafeInteger(u.revision)&&u.revision>=0,'Perfil inválido.');
+  check(u.permissions&&typeof u.permissions==='object'&&!Array.isArray(u.permissions)&&Object.entries(u.permissions).every(([k,v])=>['inicio','estoque','historico','compras','relatorios'].includes(k)&&typeof v==='boolean'),'Permissões inválidas.');
+  subjects.add(u.subject);names.add(u.username.toLowerCase());
+ }
+ check(b.users.some(u=>u.role==='admin'&&u.active===1),'Administrador ativo ausente.');
+ return {revision:b.stock.revision,products:r.products.length,events:b.stock.state.events.length,users:b.users.length,photos:b.photos.events.length};
+}
+root.EstoqueRecoveryFormat={validate};
+})(globalThis);
+
+
 // Source: server/production-worker.mjs
 // Dedicated production entrypoint. Never deploy to the staging Worker.
+
 
 
 
@@ -400,9 +426,37 @@ async function prepareImport(input,today){
  check(bytes<=MAX,'Histórico excede limite do armazenamento atual.');
  return {state,payload,summary:{hash:await hash(payload),bytes,counts:archive.counts,inventoryCents:archive.inventoryCents,quarantineCents:archive.quarantineCents,warnings:archive.warnings,positiveOrphans:archive.quarantine.filter(x=>x.remaining>0).length,balances:replay.balances.length}};
 }
+async function scheduledBackup(env,scheduledTime){
+ if(env.ENABLE_PRODUCTION_AUTO_BACKUP!=='true')return {status:'disabled'};
+ const bucket=env.STOCK_BACKUPS;
+ check(bucket&&typeof bucket.put==='function'&&typeof bucket.get==='function','Armazenamento privado de backup indisponível.');
+ const db=await productionDB(env);
+ const [stock,accounts,media]=await db.batch([
+  db.prepare('SELECT revision,payload FROM stock_state WHERE id=1'),
+  db.prepare('SELECT subject,username,role,active,reimbursable,permissions,revision FROM stock_users ORDER BY subject LIMIT 1001'),
+  db.prepare('SELECT id,product_id AS productId,version,jpeg,actor,date FROM stock_photo_events ORDER BY seq')
+ ]);
+ check([stock,accounts,media].every(x=>x.success)&&stock.results.length===1&&accounts.results.length<=1000,'Cópia agendada incompleta.');
+ const s=stock.results[0];
+ const backup={format:'estoque-producao-recuperacao-v1',stock:{format:'estoque-producao-estoque-v1',revision:s.revision,state:JSON.parse(s.payload)},users:accounts.results.map(u=>({...u,permissions:JSON.parse(u.permissions)})),photos:{format:'estoque-producao-fotos-v1',events:media.results}};
+ globalThis.EstoqueRecoveryFormat.validate(backup,{replay:globalThis.EstoqueFIFO.replay,validatePhotos:p=>globalThis.EstoquePhoto.validateArchive(p,p.format)});
+ const digest=await hash(JSON.stringify(backup));
+ const payload=JSON.stringify({format:'estoque-producao-envelope-v1',hash:digest,backup});
+ const size=new TextEncoder().encode(payload).length;check(size<=6000000,'Backup excede limite de recuperação.');
+ const utc=new Date(scheduledTime).toISOString().slice(0,10);
+ const key='production/recovery/'+utc+'/'+digest+'.json';
+ // Create only, never overwrite or delete an earlier copy.
+ const written=await bucket.put(key,payload,{onlyIf:{etagDoesNotMatch:'*'},httpMetadata:{contentType:'application/json'},customMetadata:{sha256:digest}});
+ const saved=await bucket.get(key);
+ check(saved&&saved.size===size&&(await saved.text())===payload,'Backup não confirmado após leitura.');
+ return {status:written?'saved':'unchanged',revision:s.revision,bytes:size};
+}
 function createProduction({verifyToken,today=day}={}){
  let identity;
- return {async fetch(req,env){
+ return {async scheduled(controller,env){
+  try{const result=await scheduledBackup(env,controller.scheduledTime);console.log('stock-auto-backup',JSON.stringify(result));}
+  catch{console.error('stock-auto-backup failed');throw Error('Falha no backup automático de produção.');}
+ },async fetch(req,env){
   const path=new URL(req.url).pathname,origin=req.headers.get('Origin'),allowed=origin===ORIGIN?ORIGIN:undefined;
   if(req.method==='GET'&&(path==='/'||path==='/health')){
    try{const db=await productionDB(env);await db.prepare('SELECT id FROM stock_state LIMIT 1').first();await db.prepare('SELECT subject FROM stock_users LIMIT 1').first();await db.prepare('SELECT seq FROM stock_photo_events LIMIT 1').first();return json(200,{status:'ok',mode:'production',database:'connected',operations:mode(env)})}catch{return json(503,{status:'unavailable',mode:'production',operations:'disabled'})}
