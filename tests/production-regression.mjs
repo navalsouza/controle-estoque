@@ -90,6 +90,13 @@ const response=await call('reports',{month},'a',origin,readonly);assert.equal(re
 const report=await response.json();assert.equal(report.newOnly,false);assert.equal(report.purchases,0);assert.equal(report.legacy.purchases,1000);assert.equal(report.legacy.entries,1);assert.equal(report.legacy.exits,2);assert.equal(report.legacy.businessConsumption,200);assert.equal(report.legacy.reimbursableConsumption,200);assert.equal(report.legacy.pendingReimbursements,200);
 users.u.username='Funcionario teste';users.u.permissions='{"relatorios":true}';
 const scoped=await (await call('reports',{month},'u',origin,live)).json();assert.equal(scoped.scope,'own');assert.equal(scoped.legacy.purchases,0);assert.equal(scoped.legacy.businessConsumption,0);assert.equal(scoped.legacy.reimbursableConsumption,200);
+users.u.permissions='{"estoque":true,"historico":false,"compras":false,"relatorios":false}';users.u.reimbursable=1;
+const staffStock=await call('stock',{},'u',origin,readonly);assert.equal(staffStock.status,200);const staffData=await staffStock.json();assert.equal(staffData.products.length,1);assert.equal(Object.hasOwn(staffData.products[0],'cost'),false);assert.equal(Object.hasOwn(staffData,'revision'),false);
+const staffDue=await call('ownReimbursements',{},'u',origin,readonly);assert.equal(staffDue.status,200);assert.equal((await staffDue.json()).items.length,1);
+assert.equal((await call('photoList',{},'u',origin,readonly)).status,200);
+for(const action of ['reports','history'])assert.notEqual((await call(action,{month},'u',origin,readonly)).status,200,action);
+for(const action of ['backup','photoBackup','recoveryBackup','users','withdraw','withdrawBatch','manualEntry','shopping','saveUser','settle','photoSave','productEdit','productStatus'])assert.equal((await call(action,{},'u',origin,readonly)).status,503,action);
+users.u.active=0;assert.equal((await call('stock',{},'u',origin,readonly)).status,503);
 stored=originalState;
 assert.equal(writes,1);
 console.log('Produção: isolamento, autenticação, importação única e acesso às fotos verificados em banco simulado.');
