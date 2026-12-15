@@ -113,12 +113,12 @@ await assert.rejects(()=>worker.scheduled(clock,{...auto,STOCK_BACKUPS:undefined
 environment='homologacao';await assert.rejects(()=>worker.scheduled(clock,auto));assert.equal(puts,0);environment='production';
 await worker.scheduled(clock,auto);assert.equal(objects.size,1);
 const [key,rawBackup]=[...objects.entries()][0],envelope=JSON.parse(rawBackup);
-assert.match(key,/^production\\/recovery\\/2026-12-15\\/[a-f0-9]{64}\\.json$/);
+assert.ok(key.startsWith('production/recovery/2026-12-15/'));
 assert.equal(envelope.format,'estoque-producao-envelope-v1');
 assert.equal(envelope.backup.users.length,3);
 assert.equal(envelope.backup.stock.revision,0);
 const calculated=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(envelope.backup)))),x=>x.toString(16).padStart(2,'0')).join('');
-assert.equal(envelope.hash,calculated);assert.ok(key.endsWith(calculated+'.json'));
+assert.equal(envelope.hash,calculated);assert.equal(key,'production/recovery/2026-12-15/'+calculated+'.json');
 await worker.scheduled({...clock,scheduledTime:clock.scheduledTime+3600000},auto);assert.equal(objects.size,1);
 await worker.scheduled({...clock,scheduledTime:clock.scheduledTime+86400000},auto);assert.equal(objects.size,2);
 await assert.rejects(()=>worker.scheduled(clock,{...auto,STOCK_BACKUPS:{...bucket,get:async()=>null}}));
