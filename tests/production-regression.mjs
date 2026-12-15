@@ -99,4 +99,28 @@ for(const action of ['backup','photoBackup','recoveryBackup','users','withdraw',
 users.u.active=0;assert.equal((await call('stock',{},'u',origin,readonly)).status,503);
 stored=originalState;
 assert.equal(writes,1);
+// Automatic backup uses the same complete envelope as the offline restore utility.
+const objects=new Map();
+let puts=0;
+const bucket={
+ async put(key,value,options){assert.equal(options.onlyIf.etagDoesNotMatch,'*');puts++;if(objects.has(key))return null;objects.set(key,value);return {key}},
+ async get(key){const value=objects.get(key);return value===undefined?null:{size:new TextEncoder().encode(value).length,text:async()=>value}}
+};
+const clock={scheduledTime:Date.parse('2026-12-15T03:00:00Z')};
+const auto={...live,ENABLE_PRODUCTION_AUTO_BACKUP:'true',STOCK_BACKUPS:bucket};
+await worker.scheduled(clock,{});assert.equal(puts,0);
+await assert.rejects(()=>worker.scheduled(clock,{...auto,STOCK_BACKUPS:undefined}));
+environment='homologacao';await assert.rejects(()=>worker.scheduled(clock,auto));assert.equal(puts,0);environment='production';
+await worker.scheduled(clock,auto);assert.equal(objects.size,1);
+const [key,rawBackup]=[...objects.entries()][0],envelope=JSON.parse(rawBackup);
+assert.match(key,/^production\\/recovery\\/2026-12-15\\/[a-f0-9]{64}\\.json$/);
+assert.equal(envelope.format,'estoque-producao-envelope-v1');
+assert.equal(envelope.backup.users.length,3);
+assert.equal(envelope.backup.stock.revision,0);
+const calculated=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(envelope.backup)))),x=>x.toString(16).padStart(2,'0')).join('');
+assert.equal(envelope.hash,calculated);assert.ok(key.endsWith(calculated+'.json'));
+await worker.scheduled({...clock,scheduledTime:clock.scheduledTime+3600000},auto);assert.equal(objects.size,1);
+await worker.scheduled({...clock,scheduledTime:clock.scheduledTime+86400000},auto);assert.equal(objects.size,2);
+await assert.rejects(()=>worker.scheduled(clock,{...auto,STOCK_BACKUPS:{...bucket,get:async()=>null}}));
+assert.equal(objects.get(key),rawBackup);assert.equal(writes,1);
 console.log('Produção: isolamento, autenticação, importação única e acesso às fotos verificados em banco simulado.');
