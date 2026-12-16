@@ -137,7 +137,7 @@ async function scenario({width,height,role,operations}){
    await page.locator('#navBackup').click();await checkVisible(page,'backupPanel');await checkWidth(page);
    assert.equal(await page.locator('#navBackup').getAttribute('aria-current'),'page');
   }else{
-   await checkHidden(page,'navBackup');await checkHidden(page,'navUsers');await checkHidden(page,'navFinance');await checkHidden(page,'navShopping');await checkHidden(page,'stockAlertShopping');await checkHidden(page,'shoppingBody');await checkHidden(page,'financeBody');assert.equal(actions.includes('reports'),false);await checkHidden(page,'newProduct');await checkHidden(page,'openEntry');
+   await checkHidden(page,'navBackup');await checkHidden(page,'navUsers');await checkHidden(page,'navExport');await checkHidden(page,'exportBody');await checkHidden(page,'navFinance');await checkHidden(page,'navShopping');await checkHidden(page,'stockAlertShopping');await checkHidden(page,'shoppingBody');await checkHidden(page,'financeBody');assert.equal(actions.includes('reports'),false);await checkHidden(page,'newProduct');await checkHidden(page,'openEntry');
    assert.equal(await page.locator('#catalog .item').getByText('Valor:',{exact:false}).count(),0);
    if(operations!=='enabled')assert.equal(await page.getByRole('button',{name:'Adicionar retirada'}).count(),0);
   }
@@ -159,12 +159,26 @@ async function scenario({width,height,role,operations}){
    assert.equal(await page.locator('#historyRows tr').count(),2);
    await page.locator('#historyFrom').fill('2026-09-03');assert.equal(await page.locator('#historyRows tr').count(),1);
    assert.match(await page.locator('#historyRows').innerText(),/legacy-id/);
+   await page.locator('#navExport').click();
+   await checkVisible(page,'exportPanel');
+   await page.locator('#exportKind').selectOption('filtered');await page.locator('#exportPrepare').click();await checkVisible(page,'exportBody');
+   assert.equal(await page.locator('#exportPreview tbody tr').count(),1);assert.match(await page.locator('#exportPreview').innerText(),/legacy-id/);
+   await page.locator('#exportKind').selectOption('stock');await checkHidden(page,'exportBody');
+   await page.locator('#exportPrepare').click();await checkVisible(page,'exportBody');
+   assert.equal(await page.locator('#exportPreview tbody tr').count(),4);
+   const filePromise=page.waitForEvent('download');await page.locator('#exportXlsx').click();const file=await filePromise;assert.match(file.suggestedFilename(),/\.xlsx$/);
+   const stream=await file.createReadStream();let chunks=[];for await(const chunk of stream)chunks.push(chunk);assert.equal(Buffer.concat(chunks).readUInt32LE(0),0x04034b50);
+   await page.evaluate(()=>{window.print=()=>{globalThis.printRows=document.querySelectorAll('#exportPrint tbody tr').length;globalThis.printTitle=document.querySelector('#exportPrint h1').textContent}});
+   await page.locator('#exportPdf').click();assert.equal(await page.evaluate(()=>globalThis.printRows),4);assert.equal(await page.evaluate(()=>globalThis.printTitle),'Estoque atual');await checkHidden(page,'exportPrint');
+   await page.locator('#exportKind').selectOption('critical');await page.locator('#exportPrepare').click();await checkVisible(page,'exportBody');assert.equal(await page.locator('#exportPreview tbody tr').count(),2);
+   await page.screenshot({path:out+'/exportacao-'+width+'-escuro.png',fullPage:true});
+   await page.locator('#navHistory').click();await checkHidden(page,'exportBody');
    await page.locator('#month').fill('2026-10');await checkHidden(page,'historyBody');
    await page.locator('#history').click();await checkVisible(page,'historyBody');assert.match(await page.locator('#historySummary').innerText(),/0 de 0/);
    await page.locator('#reports').click();await checkHidden(page,'historyBody');await page.locator('#query').filter({hasText:'Competência: 2026-10'}).waitFor({state:'visible'});assert.match(await page.locator('#query').innerText(),/Competência: 2026-10/);
    await page.locator('#reimbursements').click();await page.locator('#query').filter({hasText:'Sem reembolsos.'}).waitFor({state:'visible'});assert.match(await page.locator('#query').innerText(),/Sem reembolsos/);
   }
-  await page.locator('#logout').click();await checkHidden(page,'workspace');await checkHidden(page,'movementNotices');assert.equal(await page.locator('#noticeSummary').innerText(),'');assert.equal(await page.locator('#noticeAuto').isChecked(),false);assert.equal(await page.locator('#financeMetrics').innerText(),'');assert.equal(await page.locator('#shoppingText').inputValue(),'');assert.equal(await page.locator('#historyRows tr').count(),0);
+  await page.locator('#logout').click();await checkHidden(page,'workspace');await checkHidden(page,'movementNotices');await checkHidden(page,'exportBody');assert.equal(await page.locator('#exportPreview').innerText(),'');assert.equal(await page.locator('#noticeSummary').innerText(),'');assert.equal(await page.locator('#noticeAuto').isChecked(),false);assert.equal(await page.locator('#financeMetrics').innerText(),'');assert.equal(await page.locator('#shoppingText').inputValue(),'');assert.equal(await page.locator('#historyRows tr').count(),0);
   await page.reload();
   assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
