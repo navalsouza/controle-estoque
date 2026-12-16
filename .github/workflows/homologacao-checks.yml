@@ -37,6 +37,8 @@ jobs:
         run: node tests/production-shopping-regression.mjs
       - name: Testar filtros de histórico e paginação
         run: node tests/production-history-regression.mjs
+      - name: Testar detecção de novas movimentações
+        run: node tests/production-notifications-regression.mjs
       - name: Validar contrato visual e controles da interface de produção
         run: node tests/production-ui-regression.mjs
       - name: Verificar sintaxe JavaScript
@@ -72,7 +74,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: interface-v13-capturas-ficticias
+          name: interface-v14-capturas-ficticias
           path: ui-test-artifacts/
           if-no-files-found: ignore
           retention-days: 7

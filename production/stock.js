@@ -15,7 +15,7 @@ async function call(action,input={}){
  if(res.status===401){reset();throw Error('Sessão expirada. Entre novamente.')}
  if(!res.ok)throw Error((data.error||'Operação indisponível')+' (HTTP '+res.status+')');return data;
 }
-function reset(){clearHistory();$('stockAlert').hidden=true;$('stockAlertText').textContent='';$('stockAlertShopping').hidden=true;clearShopping();$('navShopping').hidden=true;clearFinance();$('navFinance').hidden=true;writable=false;stopDrive();verifiedEmail=null;stopScan();$('scanCode').value='';$('scanStatus').textContent='';epoch++;token=null;profile=null;products=[];revision=null;photos=new Map();cart=new Map();pending=null;editing=null;editorRevision=null;busy=false;staff=[];settleItems=[];$('userSelect').replaceChildren();$('settleSelect').replaceChildren();$('settlePanel').hidden=true;$('userSubject').value='';$('userName').value='';$('workspace').hidden=true;$('logout').hidden=true;$('locked').hidden=false;$('profile').textContent='';$('catalog').replaceChildren();$('cart').replaceChildren();$('query').textContent='';$('backupStatus').textContent='';$('editor').hidden=true;$('entryPanel').hidden=true;$('photoFile').value='';$('photoCamera').value='';$('verifyFile').value='';renderPending()}
+function reset(){resetNotices();clearHistory();$('stockAlert').hidden=true;$('stockAlertText').textContent='';$('stockAlertShopping').hidden=true;clearShopping();$('navShopping').hidden=true;clearFinance();$('navFinance').hidden=true;writable=false;stopDrive();verifiedEmail=null;stopScan();$('scanCode').value='';$('scanStatus').textContent='';epoch++;token=null;profile=null;products=[];revision=null;photos=new Map();cart=new Map();pending=null;editing=null;editorRevision=null;busy=false;staff=[];settleItems=[];$('userSelect').replaceChildren();$('settleSelect').replaceChildren();$('settlePanel').hidden=true;$('userSubject').value='';$('userName').value='';$('workspace').hidden=true;$('logout').hidden=true;$('locked').hidden=false;$('profile').textContent='';$('catalog').replaceChildren();$('cart').replaceChildren();$('query').textContent='';$('backupStatus').textContent='';$('editor').hidden=true;$('entryPanel').hidden=true;$('photoFile').value='';$('photoCamera').value='';$('verifyFile').value='';renderPending()}
 const pendingPanel=el('div',undefined,'note');pendingPanel.hidden=true;const pendingText=el('p'),retry=el('button','Repetir mesma solicitação'),discard=el('button','Descartar após conferir','secondary');pendingPanel.append(pendingText,retry,discard);$('status').after(pendingPanel);
 function renderPending(){pendingPanel.hidden=!pending||!profile;pendingText.textContent=pending?'Existe uma operação sem confirmação ('+pending.action+'). Consulte o saldo/histórico antes de repetir ou descartar. Nenhuma nova gravação será iniciada.':'';retry.disabled=busy;discard.disabled=busy}
 function task(fn){return async()=>{if(busy)return;const n=epoch;busy=true;renderPending();try{await fn()}catch(e){if(n===epoch||!token)status(e.message)}finally{if(n===epoch){busy=false;renderPending()}}}}
@@ -231,7 +231,50 @@ $('financeShopping').onclick=$('navShopping').onclick;$('stockAlertShopping').on
 $('stockAlertFilter').onclick=()=>{$('search').value='';$('filter').value='critico';render()};
 $('shoppingCopy').onclick=async()=>{if(!admin()||!$('shoppingText').value)return;try{await navigator.clipboard.writeText($('shoppingText').value);$('shoppingStatus').textContent='Lista copiada.'}catch{$('shoppingText').focus();$('shoppingText').select();$('shoppingStatus').textContent='Copie o texto selecionado manualmente.'}};
 $('shoppingWhats').onclick=()=>{if(!admin()||!$('shoppingText').value)return;const url='https://wa.me/?text='+encodeURIComponent($('shoppingText').value);if(url.length>12000){$('shoppingStatus').textContent='Lista longa: copie o texto e cole no WhatsApp.';return}window.open(url,'_blank','noopener,noreferrer')};
-async function login(r){reset();token=r.credential;const n=epoch;try{const d=await call('identity');if(n!==epoch)return;profile=d.profile;verifiedEmail=d.email||null;$('logout').hidden=false;$('profile').textContent=profile?.username||'Conta não vinculada';if(!profile){status('Conta não vinculada. Identificador verificado: '+d.subject+' — informe somente ao administrador.');return}writable=d.operations==='enabled';if((!writable&&d.operations!=='read-only')||!profile.active){status('Conta consultada. Operações ainda bloqueadas ou perfil não autorizado.');return}try{const raw=sessionStorage.getItem(key());pending=raw?JSON.parse(raw):null}catch{pending=null}renderPending();$('locked').hidden=true;$('workspace').hidden=false;$('newProduct').hidden=!writable||!admin();$('openEntry').hidden=!writable||!(admin()||can('compras'));$('scanStart').hidden=!writable;$('scanStop').hidden=!writable;$('scanAdd').hidden=!writable;$('scanCode').disabled=!writable;$('navShopping').hidden=!admin();$('navFinance').hidden=!admin();$('navBackup').hidden=!admin();$('navUsers').hidden=!writable||!admin();$('navStock').hidden=!can('estoque');$('history').hidden=!can('historico');$('reports').hidden=!can('relatorios');$('reimbursements').hidden=!(admin()||profile.reimbursable);$('navHistory').hidden=$('history').hidden&&$('reports').hidden&&$('reimbursements').hidden;openPanel(can('estoque')?'stockPanel':'historyPanel');status(writable?'Identidade e acesso confirmados.':'Validação — somente leitura. Entradas e retiradas bloqueadas.');await refresh()}catch(e){status(e.message)}}
+// Session-only notices, no private history in localStorage and no OS push.
+const N=globalThis.EstoqueNotifications;
+let noticeBaseline=null,noticeTimer=null,noticeUnread={entries:0,exits:0,other:0},noticeGeneration=0;
+function resetNotices(){
+ noticeGeneration++;if(noticeTimer!==null)clearInterval(noticeTimer);noticeTimer=null;
+ noticeBaseline=null;noticeUnread={entries:0,exits:0,other:0};
+ $('movementNotices').hidden=true;$('noticeAuto').checked=false;$('noticeClear').hidden=true;
+ $('noticeSummary').textContent='';$('noticeStatus').textContent='Ative para acompanhar novas movimentações da competência atual.';
+}
+function showNotices(){
+ const {entries,exits,other}=noticeUnread,total=entries+exits+other;
+ $('noticeSummary').textContent=total?total+' nova(s) movimentação(ões) · '+entries+' entrada(s) · '+exits+' saída(s)'+(other?' · '+other+' outra(s)':''):'';
+ $('noticeClear').hidden=!total;
+}
+async function checkNotices(){
+ if(!can('historico')||pending)return;
+ const n=epoch,g=noticeGeneration,month=N.monthNow();
+ try{
+  const data=await call('history',{month});
+  if(n!==epoch||g!==noticeGeneration||!can('historico'))return;
+  const result=N.compare(noticeBaseline,N.snapshot(data.moves,month));noticeBaseline=result.baseline;
+  if(result.initial)noticeUnread={entries:0,exits:0,other:0};
+  for(const k of ['entries','exits','other'])noticeUnread[k]+=result[k];
+  showNotices();
+  $('noticeStatus').textContent=(result.initial?'Referência inicial registrada. ':result.total?'Novas movimentações detectadas. ':'Nenhuma nova movimentação. ')+'Consulta: '+new Date().toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo'});
+ }catch(e){
+  if(n!==epoch||g!==noticeGeneration)return;
+  if(noticeTimer!==null)clearInterval(noticeTimer);noticeTimer=null;$('noticeAuto').checked=false;
+  // Remove information on authorization or other server errors; never infer successful checks.
+  noticeBaseline=null;noticeUnread={entries:0,exits:0,other:0};showNotices();
+  $('noticeStatus').textContent='Monitoramento pausado. Não foi possível consultar o histórico.';
+ }
+}
+const checkNoticeTask=task(checkNotices);
+$('noticeCheck').onclick=checkNoticeTask;
+$('noticeAuto').onchange=()=>{
+ if(!can('historico'))return;
+ if(noticeTimer!==null)clearInterval(noticeTimer);noticeTimer=null;
+ if(!$('noticeAuto').checked){noticeGeneration++;$('noticeStatus').textContent='Monitoramento pausado nesta sessão.';return}
+ if(!busy&&!pending&&!document.hidden&&navigator.onLine)void checkNoticeTask();
+ noticeTimer=setInterval(()=>{if(!busy&&!pending&&!document.hidden&&navigator.onLine&&can('historico'))void checkNoticeTask()},60000);
+};
+$('noticeClear').onclick=()=>{if(!can('historico'))return;noticeUnread={entries:0,exits:0,other:0};showNotices()};
+async function login(r){reset();token=r.credential;const n=epoch;try{const d=await call('identity');if(n!==epoch)return;profile=d.profile;verifiedEmail=d.email||null;$('logout').hidden=false;$('profile').textContent=profile?.username||'Conta não vinculada';if(!profile){status('Conta não vinculada. Identificador verificado: '+d.subject+' — informe somente ao administrador.');return}writable=d.operations==='enabled';if((!writable&&d.operations!=='read-only')||!profile.active){status('Conta consultada. Operações ainda bloqueadas ou perfil não autorizado.');return}try{const raw=sessionStorage.getItem(key());pending=raw?JSON.parse(raw):null}catch{pending=null}renderPending();$('locked').hidden=true;$('workspace').hidden=false;$('newProduct').hidden=!writable||!admin();$('openEntry').hidden=!writable||!(admin()||can('compras'));$('scanStart').hidden=!writable;$('scanStop').hidden=!writable;$('scanAdd').hidden=!writable;$('scanCode').disabled=!writable;$('navShopping').hidden=!admin();$('navFinance').hidden=!admin();$('navBackup').hidden=!admin();$('navUsers').hidden=!writable||!admin();$('navStock').hidden=!can('estoque');$('history').hidden=!can('historico');$('movementNotices').hidden=!can('historico');$('reports').hidden=!can('relatorios');$('reimbursements').hidden=!(admin()||profile.reimbursable);$('navHistory').hidden=$('history').hidden&&$('reports').hidden&&$('reimbursements').hidden;openPanel(can('estoque')?'stockPanel':'historyPanel');status(writable?'Identidade e acesso confirmados.':'Validação — somente leitura. Entradas e retiradas bloqueadas.');await refresh()}catch(e){status(e.message)}}
 // Presentation preference only; no account or inventory data is stored here.
 const themeButton=$('themeToggle');
 if(themeButton){

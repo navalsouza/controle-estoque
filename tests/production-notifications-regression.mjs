@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import '../production/notifications.js';
+const N=globalThis.EstoqueNotifications;
+const month='2026-12',m={date:month+'-16',type:'SAIDA',productId:'p1',quantity:1000,cost:1599,actor:'admin'};
+const e={...m,type:'ENTRADA'},snap=x=>N.snapshot(x,month);
+let r=N.compare(null,snap([m]));assert.equal(r.initial,true);assert.equal(r.total,0);
+r=N.compare(r.baseline,snap([m,m,e]));assert.equal(r.entries,1);assert.equal(r.exits,1);assert.equal(r.total,2);
+r=N.compare(r.baseline,snap([e,m,m]));assert.equal(r.total,0);
+r=N.compare(r.baseline,snap([]));assert.equal(r.total,0);
+r=N.compare(r.baseline,snap([m,m,e]));assert.equal(r.total,0);
+r=N.compare(r.baseline,N.snapshot([],'2027-01'));assert.equal(r.initial,true);assert.equal(r.total,0);
+assert.equal(N.monthNow(new Date('2027-01-01T01:00:00Z')),'2026-12');
+assert.throws(()=>N.snapshot([{...m,date:'2026-11-01'}],month));
+assert.throws(()=>N.snapshot([{...m,cost:NaN}],month));
+console.log('Notificações: referência inicial, registros idênticos, reordenação, repetição e competência São Paulo aprovados.');
