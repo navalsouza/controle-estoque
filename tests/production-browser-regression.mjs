@@ -139,8 +139,8 @@ async function scenario({width,height,role,operations}){
    assert.match(await page.locator('#historyRows').innerText(),/legacy-id/);
    await page.locator('#month').fill('2026-10');await checkHidden(page,'historyBody');
    await page.locator('#history').click();await checkVisible(page,'historyBody');assert.match(await page.locator('#historySummary').innerText(),/0 de 0/);
-   await page.locator('#reports').click();await checkHidden(page,'historyBody');assert.match(await page.locator('#query').innerText(),/Competência: 2026-10/);
-   await page.locator('#reimbursements').click();assert.match(await page.locator('#query').innerText(),/Sem reembolsos/);
+   await page.locator('#reports').click();await checkHidden(page,'historyBody');await page.locator('#query').filter({hasText:'Competência: 2026-10'}).waitFor({state:'visible'});assert.match(await page.locator('#query').innerText(),/Competência: 2026-10/);
+   await page.locator('#reimbursements').click();await page.locator('#query').filter({hasText:'Sem reembolsos.'}).waitFor({state:'visible'});assert.match(await page.locator('#query').innerText(),/Sem reembolsos/);
   }
   await page.locator('#logout').click();await checkHidden(page,'workspace');assert.equal(await page.locator('#financeMetrics').innerText(),'');assert.equal(await page.locator('#shoppingText').inputValue(),'');assert.equal(await page.locator('#historyRows tr').count(),0);
   await page.reload();
