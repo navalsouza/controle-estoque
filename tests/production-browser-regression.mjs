@@ -107,6 +107,18 @@ async function scenario({width,height,role,operations}){
    await page.locator('#financeMonth').fill('2026-01');await checkHidden(page,'financeBody');
    await page.locator('#financeReload').click();await checkVisible(page,'financeBody');
    assert.match(await page.locator('#financeCompare').innerText(),/2025-12/);
+   await page.locator('#financeMonth').fill('2026-09');await page.locator('#financeReload').click();await checkVisible(page,'financeBody');
+   await page.locator('#financePeriod').selectOption('3');await page.locator('#financeAnalyze').click();await checkVisible(page,'financeAnalysis');await checkWidth(page);
+   assert.equal(await page.locator('#financeTrend .finance-trend-item').count(),3);
+   await page.locator('#financeTrend button').first().click();assert.match(await page.locator('#financeTrendDetail').innerText(),/07\/2026/);
+   await page.locator('#financeTrendMetric').selectOption('reimbursementsReceived');assert.match(await page.locator('#financeTrend').innerText(),/Reembolsos recebidos/);
+   assert.equal(await page.locator('#financeRanking .finance-rank-item').count(),2);
+   assert.match(await page.locator('#financeRanking').innerText(),/Chocolate/);
+   await page.locator('#financeRankMetric').selectOption('movements');assert.match(await page.locator('#financeRanking').innerText(),/1 saída/);
+   await page.locator('#financeRankCategory').selectOption('COBERTURA');assert.equal(await page.locator('#financeRanking .finance-rank-item').count(),1);
+   await page.locator('#financePeriod').selectOption('12');await checkHidden(page,'financeAnalysis');
+   await page.locator('#financeAnalyze').click();await checkVisible(page,'financeAnalysis');assert.equal(await page.locator('#financeTrend .finance-trend-item').count(),12);await checkWidth(page);
+
    await page.locator('#financeShopping').click();
    await checkVisible(page,'shoppingBody');await checkWidth(page);
    assert.equal(await page.locator('#shoppingRows .shopping-card').count(),3);
@@ -183,7 +195,7 @@ async function scenario({width,height,role,operations}){
    await page.locator('#reports').click();await checkHidden(page,'historyBody');await page.locator('#query').filter({hasText:'Competência: 2026-10'}).waitFor({state:'visible'});assert.match(await page.locator('#query').innerText(),/Competência: 2026-10/);
    await page.locator('#reimbursements').click();await page.locator('#query').filter({hasText:'Sem reembolsos.'}).waitFor({state:'visible'});assert.match(await page.locator('#query').innerText(),/Sem reembolsos/);
   }
-  await page.locator('#logout').click();await checkHidden(page,'workspace');await checkHidden(page,'movementNotices');await checkHidden(page,'exportBody');assert.equal(await page.locator('#exportPreview').innerText(),'');assert.equal(await page.locator('#noticeSummary').innerText(),'');assert.equal(await page.locator('#noticeAuto').isChecked(),false);assert.equal(await page.locator('#financeMetrics').innerText(),'');assert.equal(await page.locator('#shoppingText').inputValue(),'');assert.equal(await page.locator('#historyRows tr').count(),0);
+  await page.locator('#logout').click();await checkHidden(page,'workspace');await checkHidden(page,'movementNotices');await checkHidden(page,'exportBody');assert.equal(await page.locator('#exportPreview').innerText(),'');assert.equal(await page.locator('#noticeSummary').innerText(),'');assert.equal(await page.locator('#noticeAuto').isChecked(),false);assert.equal(await page.locator('#financeMetrics').innerText(),'');assert.equal(await page.locator('#financeTrend').innerText(),'');await checkHidden(page,'financeAnalysis');assert.equal(await page.locator('#shoppingText').inputValue(),'');assert.equal(await page.locator('#historyRows tr').count(),0);
   await page.reload();
   assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   // Save and reload per-account UI choices, then switch account in the same browser.

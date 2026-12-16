@@ -26,5 +26,30 @@ function previousMonth(month){
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||Number(month.slice(0,4))<2)throw Error('Competência inválida.');
  const [year,m]=month.split('-').map(Number);return String(m===1?year-1:year).padStart(4,'0')+'-'+String(m===1?12:m-1).padStart(2,'0');
 }
-root.EstoqueDashboard={combine,inventory,previousMonth};
+function monthsEnding(month,count){
+ if(![3,6,12].includes(count))throw Error('Período inválido.');
+ previousMonth(month);const out=[month];while(out.length<count)out.unshift(previousMonth(out[0]));return out;
+}
+const trendFields=['purchases','totalConsumption','reimbursementsReceived','pendingReimbursements'];
+function trend(reports,months){
+ if(!Array.isArray(reports)||!Array.isArray(months)||reports.length!==months.length||!months.length||months.length>12||new Set(months).size!==months.length)throw Error('Série mensal incompleta.');
+ return months.map((month,i)=>{const result=combine(reports[i],month);return {month,...Object.fromEntries(trendFields.map(k=>[k,result[k]]))}});
+}
+function consumptionRanking(rows,metric='cost',category=''){
+ if(!Array.isArray(rows)||!['cost','movements'].includes(metric))throw Error('Ranking inválido.');
+ const grouped=new Map();
+ for(const r of rows){
+  if(r.type!=='SAIDA'||(category&&r.category!==category))continue;
+  if(typeof r.productId!=='string'||!r.productId||typeof r.name!=='string'||typeof r.category!=='string')throw Error('Produto inválido no histórico.');
+  const cost=integer(r.cost),old=grouped.get(r.productId)||{id:r.productId,name:r.name,category:r.category,cost:0,movements:0};
+  old.cost=add(old.cost,cost);old.movements=add(old.movements,1);grouped.set(r.productId,old);
+ }
+ return [...grouped.values()].sort((a,b)=>b[metric]-a[metric]||a.name.localeCompare(b.name,'pt-BR')||a.id.localeCompare(b.id)).slice(0,10);
+}
+function categoryShares(categories){
+ if(!Array.isArray(categories))throw Error('Categorias inválidas.');
+ const total=categories.reduce((sum,row)=>add(sum,row[1]),0);
+ return categories.map(([name,value])=>({name,value,share:total?value/total:0}));
+}
+root.EstoqueDashboard={combine,inventory,previousMonth,monthsEnding,trend,trendFields,consumptionRanking,categoryShares};
 })(globalThis);
