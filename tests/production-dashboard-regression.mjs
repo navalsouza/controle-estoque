@@ -14,3 +14,19 @@ assert.deepEqual(inv,{value:125,inactiveValue:25,active:2,critical:2,restock:2,c
 assert.throws(()=>D.inventory([p,p],C.classify));assert.throws(()=>D.inventory([{...p,cost:undefined}],C.classify));
 assert.equal(D.previousMonth('2026-01'),'2025-12');assert.equal(D.previousMonth('2026-12'),'2026-11');assert.throws(()=>D.previousMonth('2026-13'));
 console.log('Dashboard: centavos, migração, escopo administrativo, saldos inativos, classificação e competência aprovados.');
+
+const months=D.monthsEnding('2026-01',3);assert.deepEqual(months,['2025-11','2025-12','2026-01']);
+assert.equal(D.monthsEnding('2026-01',12)[0],'2025-02');
+assert.throws(()=>D.monthsEnding('2026-01',4));
+const series=D.trend(months.map(month=>({...report,month})),months);
+assert.equal(series.length,3);assert.deepEqual(series[0],{month:'2025-11',purchases:400,totalConsumption:350,reimbursementsReceived:20,pendingReimbursements:80});
+assert.throws(()=>D.trend([report],months));assert.throws(()=>D.trend(months.map(()=>report),months));
+const rows=[{type:'SAIDA',productId:'p1',name:'Açaí',category:'A',cost:250},{type:'SAIDA',productId:'p1',name:'Açaí',category:'A',cost:150},{type:'SAIDA',productId:'p2',name:'Chocolate',category:'B',cost:500},{type:'ENTRADA',productId:'p1',name:'Açaí',category:'A',cost:9000},{type:'SAIDA',productId:'old',name:'old',category:'',cost:100}];
+assert.deepEqual(D.consumptionRanking(rows).map(x=>[x.id,x.cost,x.movements]),[['p2',500,1],['p1',400,2],['old',100,1]]);
+assert.equal(D.consumptionRanking(rows,'movements')[0].id,'p1');
+assert.equal(D.consumptionRanking(rows,'cost','B').length,1);assert.deepEqual(D.consumptionRanking([]),[]);
+assert.throws(()=>D.consumptionRanking([{...rows[0],cost:-1}]));
+assert.equal(D.consumptionRanking(Array.from({length:12},(_,i)=>({...rows[0],productId:String(i)}))).length,10);
+assert.deepEqual(D.categoryShares([['A',75],['B',25]]),[{name:'A',value:75,share:.75},{name:'B',value:25,share:.25}]);
+assert.equal(D.categoryShares([['A',0]])[0].share,0);
+console.log('V16.5: séries completas, virada de ano, ranking por custo/frequência, categorias e valores inteiros aprovados.');
