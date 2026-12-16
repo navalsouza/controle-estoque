@@ -38,7 +38,7 @@ async function scenario({width,height,role,operations}){
    const {action,input}=req.postDataJSON();actions.push(action);
    assert.equal(req.headers().authorization,'Bearer fictional-token');
    const data={identity:{profile:{subject:'test',username:'Perfil fictício',role,active:true,reimbursable:true,permissions:{estoque:true}},email:'test@example.invalid',operations},stock:{products,revision:0},photoList:{items:[]},users:{users:[]},ownReimbursements:{items:[]}};
-   if(role==='admin'){const totals={purchases:10000,businessConsumption:3000,reimbursableConsumption:2000,personalConsumption:1000,reimbursementsReceived:500,pendingReimbursements:1500,entries:2,exits:3};data.reports={...totals,month:input?.month,scope:'all',newOnly:false,legacy:{...totals,unclassifiedConsumption:1000,otherMovements:0}};}
+   if(role==='admin'){data.history={moves:input?.month==='2026-09'?[...Array.from({length:28},()=>({date:'2026-09-01',type:'ENTRADA',productId:'p1',actor:'admin',quantity:1000,cost:1200})),{date:'2026-09-02',type:'SAIDA',productId:'p3',actor:'operador',quantity:1000,cost:1599},{date:'2026-09-03',type:'SAIDA',productId:'legacy-id',actor:'operador',quantity:1000,cost:500}]:[]};const totals={purchases:10000,businessConsumption:3000,reimbursableConsumption:2000,personalConsumption:1000,reimbursementsReceived:500,pendingReimbursements:1500,entries:2,exits:3};data.reports={...totals,month:input?.month,scope:'all',newOnly:false,legacy:{...totals,unclassifiedConsumption:1000,otherMovements:0}};}
    if(!Object.hasOwn(data,action)){unexpected.push(action);return route.fulfill({status:403,headers,json:{error:'Operação bloqueada no teste'}})}
    return route.fulfill({headers,json:data[action]});
   }
@@ -120,8 +120,29 @@ async function scenario({width,height,role,operations}){
    if(operations!=='enabled')assert.equal(await page.getByRole('button',{name:'Adicionar retirada'}).count(),0);
   }
   await page.locator('#navHistory').click();await checkVisible(page,'historyPanel');await checkWidth(page);
-  if(role!=='admin'){await checkHidden(page,'history');await checkHidden(page,'reports');await checkVisible(page,'reimbursements')}
-  await page.locator('#logout').click();await checkHidden(page,'workspace');assert.equal(await page.locator('#financeMetrics').innerText(),'');assert.equal(await page.locator('#shoppingText').inputValue(),'');
+  if(role!=='admin'){await checkHidden(page,'history');await checkHidden(page,'reports');await checkVisible(page,'reimbursements');await checkHidden(page,'historyBody');assert.equal(actions.includes('history'),false)}
+  else {
+   await page.locator('#month').fill('2026-09');await page.locator('#history').click();
+   await checkVisible(page,'historyBody');await checkWidth(page);
+   assert.equal(await page.locator('#historyRows tr').count(),25);
+   assert.match(await page.locator('#historySummary').innerText(),/30 de 30/);
+   await page.screenshot({path:out+'/historico-'+width+'-escuro.png',fullPage:true});
+   await page.locator('#themeToggle').click();await checkWidth(page);
+   await page.screenshot({path:out+'/historico-'+width+'-claro.png',fullPage:true});
+   await page.locator('#themeToggle').click();
+   await page.locator('#historyNext').click();assert.equal(await page.locator('#historyRows tr').count(),5);
+   await page.locator('#historySearch').fill('acai');assert.match(await page.locator('#historySummary').innerText(),/28 de 30/);
+   await page.locator('#historyClear').click();
+   await page.locator('#historyActor').selectOption('operador');await page.locator('#historyType').selectOption('SAIDA');
+   assert.equal(await page.locator('#historyRows tr').count(),2);
+   await page.locator('#historyFrom').fill('2026-09-03');assert.equal(await page.locator('#historyRows tr').count(),1);
+   assert.match(await page.locator('#historyRows').innerText(),/legacy-id/);
+   await page.locator('#month').fill('2026-10');await checkHidden(page,'historyBody');
+   await page.locator('#history').click();await checkVisible(page,'historyBody');assert.match(await page.locator('#historySummary').innerText(),/0 de 0/);
+   await page.locator('#reports').click();await checkHidden(page,'historyBody');assert.match(await page.locator('#query').innerText(),/Competência: 2026-10/);
+   await page.locator('#reimbursements').click();assert.match(await page.locator('#query').innerText(),/Sem reembolsos/);
+  }
+  await page.locator('#logout').click();await checkHidden(page,'workspace');assert.equal(await page.locator('#financeMetrics').innerText(),'');assert.equal(await page.locator('#shoppingText').inputValue(),'');assert.equal(await page.locator('#historyRows tr').count(),0);
   await page.reload();
   assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
