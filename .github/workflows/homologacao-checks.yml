@@ -31,6 +31,8 @@ jobs:
         run: node tests/production-recovery-regression.mjs
       - name: Testar movimentações de produção em SQLite isolado
         run: node tests/production-sqlite-operations.mjs
+      - name: Testar cálculos e restrições do dashboard financeiro
+        run: node tests/production-dashboard-regression.mjs
       - name: Validar contrato visual e controles da interface de produção
         run: node tests/production-ui-regression.mjs
       - name: Verificar sintaxe JavaScript
@@ -48,6 +50,7 @@ jobs:
           test -s dist/production/setup.js
           test -s dist/production/stock.html
           test -s dist/production/stock.js
+          test -s dist/production/dashboard.js
           test -s dist/production/drive-backup.js
           test -s dist/production/drive-controller.js
           test -s dist/production/recovery-format.js
@@ -61,7 +64,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: interface-v9-capturas-ficticias
+          name: interface-v10-capturas-ficticias
           path: ui-test-artifacts/
           if-no-files-found: ignore
           retention-days: 7

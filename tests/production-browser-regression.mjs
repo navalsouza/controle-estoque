@@ -35,9 +35,10 @@ async function scenario({width,height,role,operations}){
   if(url==='https://controle-estoque-api-producao.cb-souza03.workers.dev/api/stock'){
    const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,content-type','Access-Control-Allow-Methods':'POST,OPTIONS'};
    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
-   const {action}=req.postDataJSON();actions.push(action);
+   const {action,input}=req.postDataJSON();actions.push(action);
    assert.equal(req.headers().authorization,'Bearer fictional-token');
    const data={identity:{profile:{subject:'test',username:'Perfil fictício',role,active:true,reimbursable:true,permissions:{estoque:true}},email:'test@example.invalid',operations},stock:{products,revision:0},photoList:{items:[]},users:{users:[]},ownReimbursements:{items:[]}};
+   if(role==='admin'){const totals={purchases:10000,businessConsumption:3000,reimbursableConsumption:2000,personalConsumption:1000,reimbursementsReceived:500,pendingReimbursements:1500,entries:2,exits:3};data.reports={...totals,month:input?.month,scope:'all',newOnly:false,legacy:{...totals,unclassifiedConsumption:1000,otherMovements:0}};}
    if(!Object.hasOwn(data,action)){unexpected.push(action);return route.fulfill({status:403,headers,json:{error:'Operação bloqueada no teste'}})}
    return route.fulfill({headers,json:data[action]});
   }
@@ -67,6 +68,19 @@ async function scenario({width,height,role,operations}){
   await page.locator('#filter').selectOption('todos');
   if(role==='admin'&&operations==='enabled'){
    await checkVisible(page,'navBackup');await checkVisible(page,'navUsers');
+   await page.locator('#navFinance').click();await checkVisible(page,'financeBody');await checkWidth(page);
+   assert.match(await page.locator('#financeInventory').innerText(),/734,00/);
+   assert.match(await page.locator('#financeMetrics').innerText(),/200,00/);
+   assert.match(await page.locator('#financeMetrics').innerText(),/130,00/);
+   assert.equal(await page.locator('#financeCompare tbody tr').count(),4);
+   await page.screenshot({path:out+'/dashboard-'+width+'-escuro.png',fullPage:true});
+   await page.locator('#themeToggle').click();await checkWidth(page);
+   await page.screenshot({path:out+'/dashboard-'+width+'-claro.png',fullPage:true});
+   await page.locator('#themeToggle').click();
+   await page.locator('#financeMonth').fill('2026-01');await checkHidden(page,'financeBody');
+   await page.locator('#financeReload').click();await checkVisible(page,'financeBody');
+   assert.match(await page.locator('#financeCompare').innerText(),/2025-12/);
+   await page.locator('#navStock').click();
    await page.locator('#newProduct').click();await checkVisible(page,'editor');await checkWidth(page);
    await page.locator('#closeEditor').click();
    await page.locator('#openEntry').click();await checkVisible(page,'entryPanel');await checkWidth(page);
@@ -74,13 +88,13 @@ async function scenario({width,height,role,operations}){
    await page.locator('#navBackup').click();await checkVisible(page,'backupPanel');await checkWidth(page);
    assert.equal(await page.locator('#navBackup').getAttribute('aria-current'),'page');
   }else{
-   await checkHidden(page,'navBackup');await checkHidden(page,'navUsers');await checkHidden(page,'newProduct');await checkHidden(page,'openEntry');
+   await checkHidden(page,'navBackup');await checkHidden(page,'navUsers');await checkHidden(page,'navFinance');await checkHidden(page,'financeBody');assert.equal(actions.includes('reports'),false);await checkHidden(page,'newProduct');await checkHidden(page,'openEntry');
    assert.equal(await page.locator('#catalog .item').getByText('Valor:',{exact:false}).count(),0);
    if(operations!=='enabled')assert.equal(await page.getByRole('button',{name:'Adicionar retirada'}).count(),0);
   }
   await page.locator('#navHistory').click();await checkVisible(page,'historyPanel');await checkWidth(page);
   if(role!=='admin'){await checkHidden(page,'history');await checkHidden(page,'reports');await checkVisible(page,'reimbursements')}
-  await page.locator('#logout').click();await checkHidden(page,'workspace');
+  await page.locator('#logout').click();await checkHidden(page,'workspace');assert.equal(await page.locator('#financeMetrics').innerText(),'');
   await page.reload();
   assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
@@ -89,6 +103,7 @@ async function scenario({width,height,role,operations}){
 }
 try{
  await scenario({width:1440,height:900,role:'admin',operations:'enabled'});
+ await scenario({width:390,height:844,role:'admin',operations:'enabled'});
  await scenario({width:390,height:844,role:'usuario',operations:'enabled'});
  await scenario({width:320,height:720,role:'usuario',operations:'read-only'});
  console.log('Navegador: desktop, celular, tema, pesquisa, formulários, permissões e logout aprovados. Sem acessos reais.');
