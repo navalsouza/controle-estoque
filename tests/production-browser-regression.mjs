@@ -1,0 +1,95 @@
+// Browser-only regression using fictional identities and data. All external requests intercepted.
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {createServer} from 'node:http';
+import {readFileSync,mkdirSync} from 'node:fs';
+import {resolve,extname,sep} from 'node:path';
+const root=resolve('dist'),out=resolve('ui-test-artifacts');
+mkdirSync(out,{recursive:true});
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.jpg':'image/jpeg','.png':'image/png','.svg':'image/svg+xml'};
+const server=createServer((req,res)=>{
+ try{const path=resolve(root,'.'+decodeURIComponent(new URL(req.url,'http://localhost').pathname));if(!path.startsWith(root+sep))throw Error('path');
+ res.writeHead(200,{'Content-Type':mime[extname(path)]||'application/octet-stream'});res.end(readFileSync(path));
+ }catch{if(!res.headersSent)res.writeHead(404);res.end()}
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const origin='http://127.0.0.1:'+server.address().port;
+const browser=await chromium.launch({headless:true});
+const products=[
+ {id:'p1',name:'Açaí',category:'AÇAÍ',unit:'un',quantity:2000,min:4000,ideal:12000,cost:2400,active:true,barcode:'123'},
+ {id:'p2',name:'Guaraná',category:'AÇAÍ',unit:'un',quantity:20000,min:8000,ideal:50000,cost:56000,active:true,barcode:'456'},
+ {id:'p3',name:'Chocolate',category:'COBERTURA',unit:'un',quantity:0,min:2000,ideal:8000,cost:0,active:true,barcode:'789'},
+ {id:'p4',name:'Morango',category:'COBERTURA',unit:'un',quantity:10000,min:2000,ideal:8000,cost:15000,active:false,barcode:'987'}
+];
+const stub="globalThis.google={accounts:{id:{initialize(o){globalThis.__testLogin=o.callback},renderButton(e){const b=document.createElement('button');b.textContent='Entrar teste';b.onclick=()=>globalThis.__testLogin({credential:'fictional-token'});e.append(b)}}}};";
+const checkVisible=async(p,id)=>{await p.locator('#'+id).waitFor({state:'visible'});};
+const checkHidden=async(p,id)=>assert.equal(await p.locator('#'+id).isVisible(),false,id+' deveria estar oculto');
+const checkWidth=async(p)=>assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Rolagem horizontal indevida');
+async function scenario({width,height,role,operations}){
+ const context=await browser.newContext({viewport:{width,height},colorScheme:'light'}),page=await context.newPage(),errors=[],actions=[],unexpected=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await context.route('**/*',async route=>{
+  const req=route.request(),url=req.url();
+  if(url.startsWith(origin+'/'))return route.continue();
+  if(url==='https://accounts.google.com/gsi/client')return route.fulfill({contentType:'application/javascript',body:stub});
+  if(url==='https://controle-estoque-api-producao.cb-souza03.workers.dev/api/stock'){
+   const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,content-type','Access-Control-Allow-Methods':'POST,OPTIONS'};
+   if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+   const {action}=req.postDataJSON();actions.push(action);
+   assert.equal(req.headers().authorization,'Bearer fictional-token');
+   const data={identity:{profile:{subject:'test',username:'Perfil fictício',role,active:true,reimbursable:true,permissions:{estoque:true}},email:'test@example.invalid',operations},stock:{products,revision:0},photoList:{items:[]},users:{users:[]},ownReimbursements:{items:[]}};
+   if(!Object.hasOwn(data,action)){unexpected.push(action);return route.fulfill({status:403,headers,json:{error:'Operação bloqueada no teste'}})}
+   return route.fulfill({headers,json:data[action]});
+  }
+  unexpected.push(url);return route.abort();
+ });
+ try{
+  await page.goto(origin+'/production/stock.html');
+  await checkHidden(page,'workspace');
+  await page.getByRole('button',{name:'Entrar teste'}).click();
+  await page.locator('#catalog .item').first().waitFor();
+  assert.equal(await page.locator('#catalog .item').count(),4);
+  assert.match(await page.locator('#totals').innerText(),/3 produtos ativos/);
+  await checkWidth(page);
+  assert.equal(await page.locator('#navStock').getAttribute('aria-current'),'page');
+  if(width>800)assert.ok(await page.locator('nav').evaluate(e=>e.getBoundingClientRect().right<document.querySelector('#stockPanel').getBoundingClientRect().left));
+  else assert.ok(await page.locator('nav').evaluate(e=>e.getBoundingClientRect().bottom<=document.querySelector('#stockPanel').getBoundingClientRect().top));
+  await page.screenshot({path:out+'/'+role+'-'+width+'-claro.png',fullPage:true});
+  await page.locator('#themeToggle').click();
+  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+  await checkWidth(page);
+  await page.screenshot({path:out+'/'+role+'-'+width+'-escuro.png',fullPage:true});
+  await page.locator('#search').fill('acai');
+  assert.equal(await page.locator('#catalog .item').count(),2); // category also matches
+  await page.locator('#search').fill('');
+  await page.locator('#filter').selectOption('faltando');
+  assert.equal(await page.locator('#catalog .item').count(),1);
+  await page.locator('#filter').selectOption('todos');
+  if(role==='admin'&&operations==='enabled'){
+   await checkVisible(page,'navBackup');await checkVisible(page,'navUsers');
+   await page.locator('#newProduct').click();await checkVisible(page,'editor');await checkWidth(page);
+   await page.locator('#closeEditor').click();
+   await page.locator('#openEntry').click();await checkVisible(page,'entryPanel');await checkWidth(page);
+   await page.locator('#closeEntry').click();
+   await page.locator('#navBackup').click();await checkVisible(page,'backupPanel');await checkWidth(page);
+   assert.equal(await page.locator('#navBackup').getAttribute('aria-current'),'page');
+  }else{
+   await checkHidden(page,'navBackup');await checkHidden(page,'navUsers');await checkHidden(page,'newProduct');await checkHidden(page,'openEntry');
+   assert.equal(await page.locator('#catalog .item').getByText('Valor:',{exact:false}).count(),0);
+   if(operations!=='enabled')assert.equal(await page.getByRole('button',{name:'Adicionar retirada'}).count(),0);
+  }
+  await page.locator('#navHistory').click();await checkVisible(page,'historyPanel');await checkWidth(page);
+  if(role!=='admin'){await checkHidden(page,'history');await checkHidden(page,'reports');await checkVisible(page,'reimbursements')}
+  await page.locator('#logout').click();await checkHidden(page,'workspace');
+  await page.reload();
+  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+  assert.ok(actions.includes('identity')&&actions.includes('stock'));
+ }finally{await context.close()}
+}
+try{
+ await scenario({width:1440,height:900,role:'admin',operations:'enabled'});
+ await scenario({width:390,height:844,role:'usuario',operations:'enabled'});
+ await scenario({width:320,height:720,role:'usuario',operations:'read-only'});
+ console.log('Navegador: desktop, celular, tema, pesquisa, formulários, permissões e logout aprovados. Sem acessos reais.');
+}finally{await browser.close();await new Promise(r=>server.close(r))}

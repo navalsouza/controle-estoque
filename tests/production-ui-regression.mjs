@@ -1,0 +1,24 @@
+// Static UI contract: keep operational controls, security flags and script references.
+import assert from 'node:assert/strict';
+import {readFileSync,existsSync} from 'node:fs';
+const html=readFileSync(new URL('../production/stock.html',import.meta.url),'utf8');
+const js=readFileSync(new URL('../production/stock.js',import.meta.url),'utf8');
+const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]);
+assert.equal(new Set(ids).size,ids.length,'IDs duplicados');
+for(const [,id] of js.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.includes(id),'Controle ausente: '+id);
+for(const id of ['workspace','navBackup','navUsers','newProduct','openEntry','editor','entryPanel','cartPanel','usersPanel','backupPanel','settlePanel','photoPanel','logout']){
+ const tag=html.match(new RegExp('<[^>]+\\bid="'+id+'"[^>]*>'))?.[0];
+ assert.match(tag||'',/\bhidden\b/,'Controle sensível visível antes do login: '+id);
+}
+for(const [,src] of html.matchAll(/<script src="([^"]+)"/g))assert.ok(existsSync(new URL('../production/'+src.split('?')[0],import.meta.url)),'Script ausente: '+src);
+assert.match(html,/\[hidden\]\{display:none!important\}/);
+assert.match(html,/grid-template-columns:218px minmax\(0,1fr\)/);
+assert.match(html,/@media\(max-width:800px\)/);
+assert.match(html,/data-theme="dark"/);
+assert.match(html,/stock\.js\?v=9/);
+assert.match(js,/estoque\.production\.theme\.v1/);
+assert.match(js,/Authorization:'Bearer '\+credential/);
+assert.match(js,/\$\('navBackup'\)\.hidden=!admin\(\)/);
+assert.match(js,/\$\('navUsers'\)\.hidden=!writable\|\|!admin\(\)/);
+assert.match(js,/if\(admin\(\)&&typeof p\.cost==='number'\)/);
+console.log('Contrato visual V9: controles existentes, estados iniciais, scripts, responsividade e regras de exibição preservados.');

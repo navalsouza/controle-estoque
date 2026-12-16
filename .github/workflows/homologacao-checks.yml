@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   checks:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,6 +31,8 @@ jobs:
         run: node tests/production-recovery-regression.mjs
       - name: Testar movimentações de produção em SQLite isolado
         run: node tests/production-sqlite-operations.mjs
+      - name: Validar contrato visual e controles da interface de produção
+        run: node tests/production-ui-regression.mjs
       - name: Verificar sintaxe JavaScript
         run: find interface homologacao migration server production -name '*.js' -print0 | xargs -0 -n 1 node --check
       - name: Verificar arquivo único do Worker
@@ -49,3 +51,17 @@ jobs:
           test -s dist/production/drive-backup.js
           test -s dist/production/drive-controller.js
           test -s dist/production/recovery-format.js
+      - name: Instalar navegador para testes isolados
+        run: |
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Validar interface em navegador com dados fictícios
+        run: node tests/production-browser-regression.mjs
+      - name: Guardar capturas dos testes visuais
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: interface-v9-capturas-ficticias
+          path: ui-test-artifacts/
+          if-no-files-found: ignore
+          retention-days: 7
