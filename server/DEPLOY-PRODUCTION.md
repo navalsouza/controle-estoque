@@ -53,3 +53,12 @@ node server/recovery-d1-export.mjs backup.json recuperacao.sql
 npx wrangler d1 execute controle-estoque-recuperacao --remote --file=recuperacao.sql
 ```
 - Conferir marcador, revisão, contagens, saldos e permissões no destino. Para validação integral, consultar os registros de destino e comparar com o envelope original, não apenas a contagem. Não associar o banco recuperado ao Worker de produção. Se houver falha parcial, não repetir sobre o mesmo banco: investigar e criar outro destino vazio. A exportação SQL testada em SQLite não comprova importação no D1 remoto.
+
+### 8.1 Conferência integral após importação
+No PowerShell local, na pasta do repositório e com o Wrangler autenticado:
+```powershell
+$q = node server/recovery-d1-verify.mjs --query
+npx wrangler d1 execute controle-estoque-recuperacao --remote --json --command "$q" | Set-Content -Encoding utf8 leitura-d1.json
+node server/recovery-d1-verify.mjs backup.json leitura-d1.json
+```
+Use o mesmo envelope da importação e confirme o ID do banco de recuperação antes da leitura. A consulta só usa SELECT. O verificador reconstrói o envelope com estoque, usuários e fotos na ordem original, valida seu conteúdo e exige igualdade do SHA-256 original. Resultado esperado: integrity=ok, environment=recovery. Se a CLI retornar uma resposta incompleta ou exceder limites, não considere a recuperação aprovada. Os arquivos JSON e SQL contêm dados privados; mantenha-os fora do repositório e de pastas compartilhadas. O teste automatizado simula o formato JSON do Wrangler; a execução no serviço remoto continua necessária.
