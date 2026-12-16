@@ -25,6 +25,8 @@ jobs:
         run: node -e "require('./migration/legacy.js'); require('./migration/fifo.js'); require('./server/policy.js'); require('./server/service.js'); require('./server/d1-store.js'); require('./server/staging-fixture.js'); require('./server/staging.js'); require('./server/staging.test.js')"
       - name: Testar isolamento e importação de produção
         run: node tests/production-regression.mjs
+      - name: Testar simulação de retenção dos backups R2
+        run: node tests/production-backup-retention-regression.mjs
       - name: Testar isolamento dos backups de produção no Drive
         run: node tests/production-drive-regression.mjs
       - name: Restaurar backup fictício em SQLite isolado
