@@ -89,7 +89,40 @@ try{
  assert.equal((await call('pushDevices',{},'a',pushEnv)).body.devices.length,4);
  assert.equal((await call('pushSubscribe',{...subscription,endpoint:'https://fcm.googleapis.com/fcm/send/ficticio-5'},'a',pushEnv)).status,200);
  assert.deepEqual(snapshot(),beforePush);
+ // Delivery: real committed events, isolated DB and simulated network.
+ const D=globalThis.EstoquePushDelivery,keys=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+ const deliveryEnv={...pushEnv,ENABLE_PRODUCTION_PUSH_DELIVERY:'true',PUSH_DELIVERY_GENERATION:'test-generation-1',PUSH_VAPID_PUBLIC_KEY:Buffer.from(await crypto.subtle.exportKey('raw',keys.publicKey)).toString('base64url'),PUSH_VAPID_PRIVATE_JWK:JSON.stringify(await crypto.subtle.exportKey('jwk',keys.privateKey)),PUSH_VAPID_SUBJECT:'mailto:push@example.invalid'};
+ const sent=[],clock=()=>Date.now()+2000,deliver=()=>D.run({db:binding,env:deliveryEnv,clock,send:async options=>{sent.push(options.url);return 'accepted'}});
+ assert.equal((await D.run({db:binding,env:pushEnv,send:()=>{throw Error('disabled')}})).status,'disabled');
+ const baseline=await deliver();assert.equal(baseline.advanced,5);assert.equal(baseline.accepted,0);assert.equal(sent.length,0);
+ assert.equal((await deliver()).advanced,0);
+ const next={requestId:'entry-push-test',productId:'p1',quantity:1000,unitCents:300};
+ assert.equal((await call('manualEntry',next)).status,200);
+ const afterMovement=snapshot();
+ await Promise.all([deliver(),deliver()]);assert.equal(sent.length,5);assert.equal(new Set(sent).size,5);
+ assert.deepEqual(snapshot(),afterMovement);
+ assert.equal((await call('manualEntry',next)).body.replayed,true);
+ await deliver();assert.equal(sent.length,5);
+ assert.equal((await call('productEdit',{requestId:'edit-push-test',productId:'p1',name:'Produto ficticio',unit:'un',category:'Teste',min:1000,ideal:10000,expectedRevision:snapshot().revision})).status,200);
+ await deliver();assert.equal(sent.length,5);
+ const deviceRows=db.prepare('SELECT id,endpoint FROM stock_push_devices ORDER BY id').all();
+ await call('pushRevoke',{id:deviceRows[0].id},'a',deliveryEnv);
+ db.prepare('UPDATE stock_push_devices SET expires_at=created_at+1 WHERE id=?').run(deviceRows[1].id);
+ assert.equal((await call('manualEntry',{...next,requestId:'entry-push-test-2'})).status,200);
+ const committed=snapshot();
+ const fail=await D.run({db:binding,env:deliveryEnv,clock,send:async options=>{assert.notEqual(options.url,deviceRows[0].endpoint);assert.notEqual(options.url,deviceRows[1].endpoint);if(options.url===deviceRows[2].endpoint)return 'expired';throw Error('network timeout')}});
+ assert.equal(fail.expired,1);assert.equal(fail.failed,2);assert.equal(db.prepare('SELECT id FROM stock_push_devices WHERE id=?').get(deviceRows[2].id),undefined);
+ assert.equal((await deliver()).advanced,0);assert.equal(sent.length,5);assert.deepEqual(snapshot(),committed);
+ const cursorRows=()=>db.prepare('SELECT id,cursor_count,cursor_generation FROM stock_push_devices ORDER BY id').all();
+ const beforeInvalid=cursorRows();await assert.rejects(()=>D.run({db:binding,env:{...deliveryEnv,PUSH_VAPID_PRIVATE_JWK:'{}'},clock,send:async()=>{throw Error('unexpected')}}));assert.deepEqual(cursorRows(),beforeInvalid);
+ assert.equal((await D.run({db:binding,env:{...deliveryEnv,PUSH_DELIVERY_GENERATION:'test-generation-2'},clock,send:async()=>{throw Error('historical notification')}})).advanced,2);
+ // Registration during active generation captures current history atomically.
+ const fresh=await call('pushSubscribe',{...subscription,endpoint:'https://fcm.googleapis.com/fcm/send/new-generation',publicKey:deliveryEnv.PUSH_VAPID_PUBLIC_KEY},'a',deliveryEnv);
+ assert.equal(fresh.status,200);assert.equal(fresh.body.deliveryEnabled,true);
+ assert.equal(db.prepare('SELECT cursor_count FROM stock_push_devices WHERE id=?').get(fresh.body.id).cursor_count,JSON.parse(snapshot().payload).events.length);
+ assert.deepEqual(D.plan([{id:'new',type:'entry'}],{cursor_count:1,cursor_last:'old',cursor_generation:'g'},'g'),{count:1,last:'new',changed:true,notify:false});
  assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+ console.log('Web Push delivery: baselines, concurrent claims, real movements, idempotence, metadata, revocation, expiry and ambiguous failures passed.');
  console.log('Web Push registrations: role, consent, ownership, caps, revocation, disabled delivery and preserved stock passed.');
  console.log('Production Worker + SQLite: FIFO, entry, withdrawal, reimbursement, idempotency, atomic failure, role restrictions and preserved archive passed.');
 }finally{db.close()}
