@@ -168,8 +168,11 @@ async function scenario({width,height,role,operations}){
    assert.equal(await page.locator('#exportPreview tbody tr').count(),4);
    const filePromise=page.waitForEvent('download');await page.locator('#exportXlsx').click();const file=await filePromise;assert.match(file.suggestedFilename(),/\.xlsx$/);
    const stream=await file.createReadStream();let chunks=[];for await(const chunk of stream)chunks.push(chunk);assert.equal(Buffer.concat(chunks).readUInt32LE(0),0x04034b50);
-   await page.evaluate(()=>{window.print=()=>{globalThis.printRows=document.querySelectorAll('#exportPrint tbody tr').length;globalThis.printTitle=document.querySelector('#exportPrint h1').textContent}});
+   await page.evaluate(()=>{window.print=()=>{globalThis.printRows=document.querySelectorAll('#exportPrint tbody tr').length;globalThis.printTitle=document.querySelector('#exportPrint h1').textContent;globalThis.printSnapshot=document.querySelector('#exportPrint').cloneNode(true)}});
    await page.locator('#exportPdf').click();assert.equal(await page.evaluate(()=>globalThis.printRows),4);assert.equal(await page.evaluate(()=>globalThis.printTitle),'Estoque atual');await checkHidden(page,'exportPrint');
+   await page.evaluate(()=>{document.getElementById('exportPrint').replaceWith(globalThis.printSnapshot);delete globalThis.printSnapshot});
+   const pdf=await page.pdf({preferCSSPageSize:true,printBackground:true});assert.equal(pdf.subarray(0,5).toString(),'%PDF-');
+   await page.evaluate(()=>{const n=document.getElementById('exportPrint');n.replaceChildren();n.hidden=true});
    await page.locator('#exportKind').selectOption('critical');await page.locator('#exportPrepare').click();await checkVisible(page,'exportBody');assert.equal(await page.locator('#exportPreview tbody tr').count(),2);
    await page.screenshot({path:out+'/exportacao-'+width+'-escuro.png',fullPage:true});
    await page.locator('#navHistory').click();await checkHidden(page,'exportBody');
