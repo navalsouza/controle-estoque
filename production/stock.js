@@ -15,7 +15,7 @@ async function call(action,input={}){
  if(res.status===401){reset();throw Error('Sessão expirada. Entre novamente.')}
  if(!res.ok)throw Error((data.error||'Operação indisponível')+' (HTTP '+res.status+')');return data;
 }
-function reset(){$('stockAlert').hidden=true;$('stockAlertText').textContent='';$('stockAlertShopping').hidden=true;clearShopping();$('navShopping').hidden=true;clearFinance();$('navFinance').hidden=true;writable=false;stopDrive();verifiedEmail=null;stopScan();$('scanCode').value='';$('scanStatus').textContent='';epoch++;token=null;profile=null;products=[];revision=null;photos=new Map();cart=new Map();pending=null;editing=null;editorRevision=null;busy=false;staff=[];settleItems=[];$('userSelect').replaceChildren();$('settleSelect').replaceChildren();$('settlePanel').hidden=true;$('userSubject').value='';$('userName').value='';$('workspace').hidden=true;$('logout').hidden=true;$('locked').hidden=false;$('profile').textContent='';$('catalog').replaceChildren();$('cart').replaceChildren();$('query').textContent='';$('backupStatus').textContent='';$('editor').hidden=true;$('entryPanel').hidden=true;$('photoFile').value='';$('photoCamera').value='';$('verifyFile').value='';renderPending()}
+function reset(){clearHistory();$('stockAlert').hidden=true;$('stockAlertText').textContent='';$('stockAlertShopping').hidden=true;clearShopping();$('navShopping').hidden=true;clearFinance();$('navFinance').hidden=true;writable=false;stopDrive();verifiedEmail=null;stopScan();$('scanCode').value='';$('scanStatus').textContent='';epoch++;token=null;profile=null;products=[];revision=null;photos=new Map();cart=new Map();pending=null;editing=null;editorRevision=null;busy=false;staff=[];settleItems=[];$('userSelect').replaceChildren();$('settleSelect').replaceChildren();$('settlePanel').hidden=true;$('userSubject').value='';$('userName').value='';$('workspace').hidden=true;$('logout').hidden=true;$('locked').hidden=false;$('profile').textContent='';$('catalog').replaceChildren();$('cart').replaceChildren();$('query').textContent='';$('backupStatus').textContent='';$('editor').hidden=true;$('entryPanel').hidden=true;$('photoFile').value='';$('photoCamera').value='';$('verifyFile').value='';renderPending()}
 const pendingPanel=el('div',undefined,'note');pendingPanel.hidden=true;const pendingText=el('p'),retry=el('button','Repetir mesma solicitação'),discard=el('button','Descartar após conferir','secondary');pendingPanel.append(pendingText,retry,discard);$('status').after(pendingPanel);
 function renderPending(){pendingPanel.hidden=!pending||!profile;pendingText.textContent=pending?'Existe uma operação sem confirmação ('+pending.action+'). Consulte o saldo/histórico antes de repetir ou descartar. Nenhuma nova gravação será iniciada.':'';retry.disabled=busy;discard.disabled=busy}
 function task(fn){return async()=>{if(busy)return;const n=epoch;busy=true;renderPending();try{await fn()}catch(e){if(n===epoch||!token)status(e.message)}finally{if(n===epoch){busy=false;renderPending()}}}}
@@ -60,10 +60,59 @@ $('saveEntry').onclick=task(async()=>{const productId=$('entryProduct').value,qu
 $('photoFile').onchange=()=>{$('photoCamera').value=''};$('photoCamera').onchange=()=>{$('photoFile').value=''};
 async function savePhoto(jpeg){if(!admin()||!editing||$('editor').hidden)throw Error('Escolha um produto existente.');await write('photoSave',{productId:editing,expectedVersion:photos.get(editing)?.version||0,jpeg},jpeg===null?'Restaurar imagem padrão preservando o histórico?':'Salvar fotografia deste produto?')}
 $('savePhoto').onclick=task(async()=>savePhoto(await Photo.compress($('photoFile').files[0]||$('photoCamera').files[0])));$('restorePhoto').onclick=task(()=>savePhoto(null));
-$('history').onclick=task(async()=>{const d=await call('history',{month:$('month').value});$('query').textContent=d.moves.map(x=>x.date+' · '+x.type+' · '+(products.find(p=>p.id===x.productId)?.name||x.productId)+' · '+qty(x.quantity)+' · '+brl(x.cost)).join('\n')||'Sem movimentações.'});
+// All history rows are already scoped by the authenticated server.
+const H=globalThis.EstoqueHistory;
+let historyRows=[],historyPage=1,historyMonth=null;
+function resetHistoryFilters(){
+ for(const id of ['historySearch','historyType','historyActor','historyFrom','historyTo'])$(id).value='';
+ $('historySort').value='new';historyPage=1;
+}
+function clearHistory(){
+ historyRows=[];historyMonth=null;resetHistoryFilters();$('historyBody').hidden=true;
+ $('historyType').replaceChildren(new Option('Todas',''));$('historyActor').replaceChildren(new Option('Todos',''));
+ $('historyRows').replaceChildren();$('historyStatus').textContent='';$('historySummary').textContent='';$('historyPage').textContent='';
+ $('historyPrev').disabled=true;$('historyNext').disabled=true;
+}
+function clearHistoryOutput(){
+ clearHistory();$('query').textContent='';settleItems=[];$('settleSelect').replaceChildren();$('settlePanel').hidden=true;
+}
+function renderHistory(){
+ if(!can('historico')||!historyMonth||historyMonth!==$('month').value)return;
+ const target=$('historyRows');target.replaceChildren();
+ try{
+  const rows=H.filter(historyRows,{search:$('historySearch').value,type:$('historyType').value,actor:$('historyActor').value,from:$('historyFrom').value,to:$('historyTo').value,sort:$('historySort').value});
+  const s=H.summary(rows),p=H.page(rows,historyPage);historyPage=p.current;
+  $('historySummary').textContent=s.count+' de '+historyRows.length+' movimentações · '+s.entries+' entradas · '+s.exits+' saídas · Entradas: '+brl(s.purchases)+' · Saídas: '+brl(s.consumption)+(s.other?' · '+s.other+' outras':'');
+  $('historyPage').textContent='Página '+p.current+' de '+p.pages;$('historyPrev').disabled=p.current===1;$('historyNext').disabled=p.current===p.pages;
+  for(const r of p.items){
+   const tr=el('tr'),values=[['Data',r.date.split('-').reverse().join('/')],['Tipo',r.type],['Produto',r.name],['Responsável',r.actor||'Não informado'],['Quantidade',qty(r.quantity)+(r.unit?' '+r.unit:'')],['Valor',brl(r.cost)]];
+   for(const [label,value] of values){const td=el('td',value);td.dataset.label=label;if(label==='Tipo')td.className='history-type '+(r.type==='ENTRADA'?'entry':r.type==='SAIDA'?'exit':'');tr.append(td)}target.append(tr)
+  }
+  $('historyStatus').textContent=rows.length?'Competência consultada: '+historyMonth:'Nenhuma movimentação corresponde aos filtros.';
+ }catch(e){$('historyStatus').textContent=e.message;$('historySummary').textContent='';$('historyPage').textContent='';$('historyPrev').disabled=true;$('historyNext').disabled=true}
+}
+async function loadHistory(){
+ clearHistoryOutput();if(!can('historico'))return;
+ const month=$('month').value,n=epoch;$('historyStatus').textContent='Consultando histórico...';
+ try{
+  const d=await call('history',{month});
+  if(n!==epoch||!can('historico')||month!==$('month').value)return;
+  historyRows=H.prepare(d.moves,products,month);historyMonth=month;
+  const types=[...new Set(historyRows.map(x=>x.type))].sort(),actors=[...new Set(historyRows.map(x=>x.actor).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  $('historyType').append(...types.map(x=>new Option(x,x)));$('historyActor').append(...actors.map(x=>new Option(x,x)));
+  for(const id of ['historyFrom','historyTo']){$(id).min=month+'-01';$(id).max=month+'-'+String(new Date(Number(month.slice(0,4)),Number(month.slice(5)),0).getDate()).padStart(2,'0')}
+  $('historyBody').hidden=false;renderHistory();
+ }catch(e){if(n===epoch&&can('historico'))$('historyStatus').textContent='Não foi possível consultar: '+e.message}
+}
+$('history').onclick=task(loadHistory);
+$('historySearch').oninput=()=>{historyPage=1;renderHistory()};
+for(const id of ['historyType','historyActor','historyFrom','historyTo','historySort'])$(id).onchange=()=>{historyPage=1;renderHistory()};
+$('historyClear').onclick=()=>{resetHistoryFilters();renderHistory()};
+$('historyPrev').onclick=()=>{historyPage--;renderHistory()};$('historyNext').onclick=()=>{historyPage++;renderHistory()};
+$('month').onchange=clearHistoryOutput;
 function reportLines(d){return ['Compras registradas: '+brl(d.purchases),'Consumo comercial: '+brl(d.businessConsumption),'Consumo reembolsável: '+brl(d.reimbursableConsumption),'Consumo pessoal: '+brl(d.personalConsumption),...(d.unclassifiedConsumption!==undefined?['Saídas sem finalidade identificada: '+brl(d.unclassifiedConsumption)]:[]),'Reembolsos recebidos: '+brl(d.reimbursementsReceived),'Reembolsos pendentes até o mês: '+brl(d.pendingReimbursements),'Entradas: '+d.entries+' · Saídas: '+d.exits,...(d.otherMovements?['Outras movimentações não classificadas: '+d.otherMovements]:[])].join('\n')}
-$('reports').onclick=task(async()=>{const d=await call('reports',{month:$('month').value});$('query').textContent='Competência: '+d.month+'\n\nAPÓS A MIGRAÇÃO\n'+reportLines(d)+(d.legacy?'\n\nHISTÓRICO ANTERIOR À MIGRAÇÃO\n'+reportLines(d.legacy)+'\n\nTotal de reembolsos pendentes: '+brl(d.pendingReimbursements+d.legacy.pendingReimbursements):'\nHistórico anterior ainda não incluído neste servidor.')});
-async function loadReimbursements(){const d=await call('ownReimbursements');$('query').textContent=d.items.map(x=>x.date+' · '+x.status+' · '+brl(x.cost)).join('\n')||'Sem reembolsos.';const groups=new Map();for(const x of d.items.filter(x=>x.status==='PENDENTE')){const k=x.legacy?'g:'+x.groupId:'r:'+x.id;const prev=groups.get(k);groups.set(k,{input:x.legacy?{groupId:x.groupId}:{reimbursementId:x.id},cost:(prev?.cost||0)+x.cost,label:x.legacy?'Grupo anterior '+x.groupId:x.date+' · '+x.productId})}settleItems=[...groups.values()];$('settleSelect').replaceChildren(new Option('Selecione uma pendência',''),...settleItems.map((x,i)=>new Option(x.label+' · '+brl(x.cost),String(i))));$('settlePanel').hidden=!writable||!admin()||!settleItems.length}
+$('reports').onclick=task(async()=>{clearHistoryOutput();if(!can('relatorios'))return;const month=$('month').value;const d=await call('reports',{month});if(month!==$('month').value)return;$('query').textContent='Competência: '+d.month+'\n\nAPÓS A MIGRAÇÃO\n'+reportLines(d)+(d.legacy?'\n\nHISTÓRICO ANTERIOR À MIGRAÇÃO\n'+reportLines(d.legacy)+'\n\nTotal de reembolsos pendentes: '+brl(d.pendingReimbursements+d.legacy.pendingReimbursements):'\nHistórico anterior ainda não incluído neste servidor.')});
+async function loadReimbursements(){clearHistoryOutput();if(!(admin()||profile?.reimbursable))return;const d=await call('ownReimbursements');$('query').textContent=d.items.map(x=>x.date+' · '+x.status+' · '+brl(x.cost)).join('\n')||'Sem reembolsos.';const groups=new Map();for(const x of d.items.filter(x=>x.status==='PENDENTE')){const k=x.legacy?'g:'+x.groupId:'r:'+x.id;const prev=groups.get(k);groups.set(k,{input:x.legacy?{groupId:x.groupId}:{reimbursementId:x.id},cost:(prev?.cost||0)+x.cost,label:x.legacy?'Grupo anterior '+x.groupId:x.date+' · '+x.productId})}settleItems=[...groups.values()];$('settleSelect').replaceChildren(new Option('Selecione uma pendência',''),...settleItems.map((x,i)=>new Option(x.label+' · '+brl(x.cost),String(i))));$('settlePanel').hidden=!writable||!admin()||!settleItems.length}
 $('reimbursements').onclick=task(loadReimbursements);
 $('settlePay').onclick=task(async()=>{const value=$('settleSelect').value,item=settleItems[Number(value)];if(!admin()||!value||!item)throw Error('Selecione uma pendência.');await write('settle',item.input,'Registrar baixa de '+brl(item.cost)+' já pago? Não haverá transferência de dinheiro.');$('settlePanel').hidden=true;settleItems=[];await loadReimbursements()});
 const userFlags={estoque:'userEstoque',historico:'userHistorico',compras:'userCompras',relatorios:'userRelatorios'};
