@@ -153,7 +153,11 @@ $('search').oninput=render;$('filter').onchange=render;$('refresh').onclick=task
 $('month').value=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit'}).format(new Date());
 // Financial dashboard only uses existing authenticated read endpoints.
 const D=globalThis.EstoqueDashboard;
-function clearFinance(){
+let financeSeries=[],financeRankRows=[],financeSelected='',financeAnalysisGeneration=0;
+function clearFinanceAnalysis(){
+ financeAnalysisGeneration++;financeSeries=[];financeRankRows=[];financeSelected='';$('financeAnalysis').hidden=true;$('financeAnalysisStatus').textContent='';$('financeTrend').replaceChildren();$('financeRanking').replaceChildren();$('financeTrendDetail').textContent='';$('financeRankCategory').replaceChildren(new Option('Todas',''));
+}
+function clearFinance(){clearFinanceAnalysis();
  $('financeBody').hidden=true;$('financeStatus').textContent='';
  for(const id of ['financeInventory','financeMetrics','financeCompare','financeCategories'])$(id).replaceChildren();
 }
@@ -184,7 +188,7 @@ async function loadFinance(){
   financeCard('financeMetrics','Entradas / saídas',current.entries+' / '+current.exits);
   if(current.otherMovements)financeCard('financeMetrics','Outras movimentações',String(current.otherMovements),'Não classificadas como entrada ou saída');
   financeTable(month,previous,current,prior);
-  for(const [name,value] of inv.categories){const group=el('div',undefined,'finance-bar'),line=el('div',undefined,'row'),track=el('div',undefined,'finance-track'),fill=el('div',undefined,'finance-fill');line.append(el('span',name),el('strong',brl(value)));fill.style.width=(inv.value?value/inv.value*100:0)+'%';track.append(fill);group.append(line,track);$('financeCategories').append(group)}
+  for(const {name,value,share} of D.categoryShares(inv.categories)){const group=el('div',undefined,'finance-bar'),line=el('div',undefined,'row'),track=el('div',undefined,'finance-track'),fill=el('div',undefined,'finance-fill');line.append(el('span',name),el('strong',brl(value)+' · '+(share*100).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%'));fill.style.width=(share*100)+'%';track.append(fill);group.append(line,track);$('financeCategories').append(group)}
   $('financeBody').hidden=false;$('financeStatus').textContent='Consultas atualizadas. Posição atual e competência são independentes.';
  }catch(e){if(n===epoch&&admin()){$('financeStatus').textContent='Não foi possível carregar: '+e.message;$('financeBody').hidden=true}}
 }
@@ -192,6 +196,46 @@ $('financeMonth').value=$('month').value;$('financeMonth').max=$('month').value;
 $('financeMonth').onchange=()=>{clearFinance();$('financeStatus').textContent='Clique em Consultar para atualizar a competência.'};
 $('navFinance').onclick=task(async()=>{if(!admin())return;openPanel('financePanel');await loadFinance()});
 $('financeReload').onclick=task(loadFinance);
+const trendLabels={purchases:'Compras',totalConsumption:'Consumo',reimbursementsReceived:'Reembolsos recebidos',pendingReimbursements:'Pendências'};
+function renderFinanceTrend(){
+ const target=$('financeTrend');target.replaceChildren();if(!admin()||!financeSeries.length)return;
+ const metric=$('financeTrendMetric').value,keys=metric==='comparison'?['purchases','totalConsumption']:[metric];
+ const max=Math.max(1,...financeSeries.flatMap(r=>keys.map(k=>r[k])));
+ for(const r of financeSeries){
+  const item=el('div',undefined,'finance-trend-item'),button=el('button',r.month.split('-').reverse().join('/')),bars=el('div',undefined,'finance-trend-bars');
+  button.setAttribute('aria-pressed',String(financeSelected===r.month));button.onclick=()=>{financeSelected=r.month;renderFinanceTrend();[...target.querySelectorAll('button')].find(b=>b.textContent===button.textContent)?.focus()};
+  for(const k of keys){const line=el('div',undefined,'row'),track=el('div',undefined,'finance-track'),fill=el('div',undefined,'finance-fill'+(k==='totalConsumption'?' finance-consumption':''));line.append(el('span',trendLabels[k]),el('strong',brl(r[k])));fill.style.width=(r[k]/max*100)+'%';track.append(fill);bars.append(line,track)}
+  item.append(button,bars);target.append(item);
+ }
+ const chosen=financeSeries.find(r=>r.month===financeSelected)||financeSeries.at(-1);
+ $('financeTrendDetail').textContent=chosen.month.split('-').reverse().join('/')+' · '+Object.keys(trendLabels).map(k=>trendLabels[k]+': '+brl(chosen[k])).join(' · ');
+}
+function renderFinanceRanking(){
+ const target=$('financeRanking');target.replaceChildren();if(!admin())return;
+ const metric=$('financeRankMetric').value,category=$('financeRankCategory').value;
+ const rank=D.consumptionRanking(financeRankRows,metric,category),max=Math.max(1,...rank.map(r=>r[metric]));
+ if(!rank.length){target.append(el('p','Nenhuma saída registrada para este filtro.'));return}
+ for(const [i,r] of rank.entries()){const item=el('div',undefined,'finance-rank-item'),line=el('div',undefined,'row'),track=el('div',undefined,'finance-track'),fill=el('div',undefined,'finance-fill');line.append(el('strong',(i+1)+'. '+r.name),el('span',metric==='cost'?brl(r.cost):String(r.movements)+' saída(s)'));fill.style.width=(r[metric]/max*100)+'%';track.append(fill);item.append(line,el('small',(r.category||'Sem categoria')+' · '+r.movements+' saída(s) · '+brl(r.cost)),track);target.append(item)}
+}
+$('financeTrendMetric').onchange=renderFinanceTrend;$('financeRankMetric').onchange=renderFinanceRanking;$('financeRankCategory').onchange=renderFinanceRanking;
+$('financePeriod').onchange=()=>{clearFinanceAnalysis();$('financeAnalysisStatus').textContent='Clique em Carregar análise para consultar o período.'};
+$('financeAnalyze').onclick=task(async()=>{
+ clearFinanceAnalysis();if(!admin()||$('financePanel').hidden||$('financeBody').hidden)return;
+ const n=epoch,g=financeAnalysisGeneration,month=$('financeMonth').value,period=Number($('financePeriod').value);
+ const current=()=>n===epoch&&g===financeAnalysisGeneration&&admin()&&!$('financePanel').hidden&&month===$('financeMonth').value;
+ $('financeAnalysisStatus').textContent='Consultando histórico...';
+ try{
+  const months=D.monthsEnding(month,period),reports=[];
+  // Bound concurrent requests. Do not fabricate missing months when one query fails.
+  for(let i=0;i<months.length;i+=3){const batch=await Promise.all(months.slice(i,i+3).map(month=>call('reports',{month})));if(!current())return;reports.push(...batch)}
+  const [history,stock]=await Promise.all([call('history',{month}),call('stock')]);if(!current())return;
+  const series=D.trend(reports,months),rows=globalThis.EstoqueHistory.prepare(history.moves,stock.products,month);
+  D.consumptionRanking(rows);financeSeries=series;financeRankRows=rows;financeSelected=month;
+  for(const category of [...new Set(rows.filter(r=>r.type==='SAIDA').map(r=>r.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR')))$('financeRankCategory').append(new Option(category,category));
+  renderFinanceTrend();renderFinanceRanking();$('financeAnalysis').hidden=false;
+  $('financeAnalysisStatus').textContent='Análise de '+months.length+' competências. Consultas independentes; movimentações simultâneas podem alterar os totais entre consultas.';
+ }catch(e){if(current()){clearFinanceAnalysis();$('financeAnalysisStatus').textContent='Não foi possível concluir a análise: '+e.message}}
+});
 // Replenishment planning only. Selection is session-local and never posts a write.
 const S=globalThis.EstoqueShopping;
 let shoppingRows=[],shoppingSelection=new Map();
