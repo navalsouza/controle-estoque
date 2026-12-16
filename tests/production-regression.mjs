@@ -9,7 +9,7 @@ const db={async batch(){return [{success:true,results:stored?[stored]:[]},{succe
 if(sql.startsWith('UPDATE stock_users')){const [active,reimbursable,permissions,subject,rev,actor,ar]=args;const u=users[subject];if(!u||u.role!=='usuario'||u.revision!==rev||users[actor]?.revision!==ar)return {success:true,meta:{changes:0}};Object.assign(u,{active,reimbursable,permissions,revision:rev+1});return {success:true,meta:{changes:1}}}
 assert.match(sql,/INSERT INTO stock_state/);if(stored||environment!=='production'||args[1]!=='a'||args[2]!==0)return {success:true,meta:{changes:0}};stored={revision:0,payload:args[0]};writes++;return {success:true,meta:{changes:1}}}}}}}};
 const env={STOCK_DB:db,ENABLE_PRODUCTION_SETUP:'true'};
-const worker=createProduction({verifyToken:async token=>{if(!users[token])throw Error('invalid');return {subject:token,email:null}},today:()=>cutover});
+const worker=createProduction({verifyToken:async token=>{if(!users[token])throw Error('invalid');return {subject:token,email:null}},verifyCentralToken:async token=>{if(!['central-a','central-u'].includes(token))throw Error('audience');return {subject:token.slice(8),email:'test@example.invalid'}},today:()=>cutover});
 const request=(action,input={},token='a',o=origin)=>new Request('https://test.invalid/api/stock',{method:'POST',headers:{Origin:o,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({action,input})});
 const call=(action,input,token,o,e=env)=>worker.fetch(request(action,input,token,o),e);
 const archive={
@@ -134,3 +134,18 @@ const retention=await call('backupRetentionPreview',{},'a',origin,previewEnv);as
 assert.equal((await call('backupRetentionPreview',{},'a',origin,{...readonly,STOCK_BACKUPS:previewBucket,ENABLE_PRODUCTION_RETENTION_PREVIEW:'true'})).status,200);
 assert.equal((await call('backupRetentionPreview',{},'a',origin,{...previewEnv,STOCK_BACKUPS:{list:async()=>{throw Error('failure')}}})).status,400);
 console.log('Produção: isolamento, autenticação, importação única, fotos e retenção somente leitura verificados em banco simulado.');
+
+const centralOrigin='https://central-financeira-5oc.pages.dev',centralEnv={...live,ENABLE_PRODUCTION_CENTRAL_READ:'true'};
+const central=(token='central-a',origin=centralOrigin,method='GET',env=centralEnv)=>worker.fetch(new Request('https://test.invalid/api/central/stock',{method,headers:{Origin:origin,Authorization:'Bearer '+token}}),env);
+assert.equal((await central('central-a',centralOrigin,'GET',live)).status,503);
+assert.equal((await central('central-a',origin)).status,403);
+assert.equal((await central('a')).status,401);
+users.u.active=1;
+assert.equal((await central('central-u')).status,403);
+assert.equal((await central('central-a',centralOrigin,'POST')).status,405);
+assert.equal((await call('stock',{},'central-a',origin,live)).status,401);
+assert.equal((await central('central-a',centralOrigin,'OPTIONS')).headers.get('Access-Control-Allow-Methods'),'GET');
+const beforeCentral=JSON.stringify(stored),res=await central();assert.equal(res.status,200);assert.equal(res.headers.get('Cache-Control'),'no-store');const result=await res.json();assert.equal(result.format,'estoque-central-read-v1');assert.equal(result.email,'test@example.invalid');assert.equal(result.envelope.backup.revision,stored.revision);assert.deepEqual(Object.keys(result.envelope.backup).sort(),['format','revision','state']);assert.equal(result.envelope.hash,Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(result.envelope.backup)))),x=>x.toString(16).padStart(2,'0')).join(''));assert.equal(JSON.stringify(stored),beforeCentral);assert.equal(writes,1);
+environment='homologacao';assert.equal((await central()).status,503);environment='production';
+users.a.active=0;assert.equal((await central()).status,403);users.a.active=1;
+console.log('Central: rota exclusiva, bloqueio por flag, autorização administrativa, isolamento de audiência e leitura sem gravação aprovados.');
