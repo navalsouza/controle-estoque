@@ -15,7 +15,7 @@ function create({db,principal,row,publicKey,enabled=false,clock=Date.now}){
    return {enabled:!!valid,publicKey:valid?publicKey:null,deliveryEnabled:false,limit,lifetimeDays:30};
   }
   if(action==='pushDevices'){
-   const now=current(),result=await db.prepare('SELECT id,label,created_at AS createdAt,expires_at AS expiresAt FROM stock_push_devices WHERE subject=? AND expires_at>? AND '+active+' ORDER BY created_at DESC,id LIMIT 5').bind(owner,now,owner,revision).all();
+   const result=await db.prepare('SELECT id,label,created_at AS createdAt,expires_at AS expiresAt FROM stock_push_devices WHERE subject=? AND '+active+' ORDER BY created_at DESC,id LIMIT 5').bind(owner,owner,revision).all();
    check(result.success===true&&Array.isArray(result.results),'Consulta indisponível.');
    return {devices:result.results};
   }
@@ -35,7 +35,7 @@ function create({db,principal,row,publicKey,enabled=false,clock=Date.now}){
   check(label.length>=1&&label.length<=60&&!/[\u0000-\u001f\u007f]/.test(label),'Nome de dispositivo inválido.');
   const id=await hash(endpoint),now=current(),expires=now+lifetime;
   // Atomic cap and owner check; no takeover, including expired registrations owned by another account.
-  const result=await db.prepare('INSERT INTO stock_push_devices(id,subject,endpoint,label,created_at,expires_at) SELECT ?,?,?,?,?,? WHERE '+active+' AND (EXISTS(SELECT 1 FROM stock_push_devices WHERE id=? AND subject=?) OR ((SELECT COUNT(*) FROM stock_push_devices WHERE subject=? AND expires_at>?)<? AND (SELECT COUNT(*) FROM stock_push_devices WHERE expires_at>?)<?)) ON CONFLICT(id) DO UPDATE SET label=excluded.label,created_at=excluded.created_at,expires_at=excluded.expires_at WHERE stock_push_devices.subject=excluded.subject AND stock_push_devices.endpoint=excluded.endpoint AND (stock_push_devices.expires_at>? OR ((SELECT COUNT(*) FROM stock_push_devices WHERE subject=? AND expires_at>?)<? AND (SELECT COUNT(*) FROM stock_push_devices WHERE expires_at>?)<?))').bind(id,owner,endpoint,label,now,expires,owner,revision,id,owner,owner,now,limit,now,globalLimit,now,owner,now,limit,now,globalLimit).run();
+  const result=await db.prepare('INSERT INTO stock_push_devices(id,subject,endpoint,label,created_at,expires_at) SELECT ?,?,?,?,?,? WHERE '+active+' AND (EXISTS(SELECT 1 FROM stock_push_devices WHERE id=? AND subject=?) OR ((SELECT COUNT(*) FROM stock_push_devices WHERE subject=?)<? AND (SELECT COUNT(*) FROM stock_push_devices)<?)) ON CONFLICT(id) DO UPDATE SET label=excluded.label,created_at=excluded.created_at,expires_at=excluded.expires_at WHERE stock_push_devices.subject=excluded.subject AND stock_push_devices.endpoint=excluded.endpoint').bind(id,owner,endpoint,label,now,expires,owner,revision,id,owner,owner,limit,globalLimit).run();
   check(result.success===true&&result.meta?.changes===1,'Cadastro recusado. Confira autorização e limite de dispositivos.');
   return {id,label,expiresAt:expires,deliveryEnabled:false};
  }
