@@ -51,3 +51,17 @@ jobs:
           test -s dist/production/drive-backup.js
           test -s dist/production/drive-controller.js
           test -s dist/production/recovery-format.js
+      - name: Instalar navegador para testes isolados
+        run: |
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Validar interface em navegador com dados fictícios
+        run: node tests/production-browser-regression.mjs
+      - name: Guardar capturas dos testes visuais
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: interface-v9-capturas-ficticias
+          path: ui-test-artifacts/
+          if-no-files-found: ignore
+          retention-days: 7
