@@ -1,6 +1,8 @@
 // Browser-only regression using fictional identities and data. All external requests intercepted.
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import '../production/notifications.js';
+const noticeMonth=globalThis.EstoqueNotifications.monthNow();
 import {createServer} from 'node:http';
 import {readFileSync,mkdirSync} from 'node:fs';
 import {resolve,extname,sep} from 'node:path';
@@ -27,6 +29,7 @@ const checkHidden=async(p,id)=>assert.equal(await p.locator('#'+id).isVisible(),
 const checkWidth=async(p)=>assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Rolagem horizontal indevida');
 async function scenario({width,height,role,operations}){
  const context=await browser.newContext({viewport:{width,height},colorScheme:'light'}),page=await context.newPage(),errors=[],actions=[],unexpected=[];
+ let noticeReads=0;
  page.on('pageerror',e=>errors.push(e.message));
  await context.route('**/*',async route=>{
   const req=route.request(),url=req.url();
@@ -39,6 +42,7 @@ async function scenario({width,height,role,operations}){
    assert.equal(req.headers().authorization,'Bearer fictional-token');
    const data={identity:{profile:{subject:'test',username:'Perfil fictício',role,active:true,reimbursable:true,permissions:{estoque:true}},email:'test@example.invalid',operations},stock:{products,revision:0},photoList:{items:[]},users:{users:[]},ownReimbursements:{items:[]}};
    if(role==='admin'){data.history={moves:input?.month==='2026-09'?[...Array.from({length:28},()=>({date:'2026-09-01',type:'ENTRADA',productId:'p1',actor:'admin',quantity:1000,cost:1200})),{date:'2026-09-02',type:'SAIDA',productId:'p3',actor:'operador',quantity:1000,cost:1599},{date:'2026-09-03',type:'SAIDA',productId:'legacy-id',actor:'operador',quantity:1000,cost:500}]:[]};const totals={purchases:10000,businessConsumption:3000,reimbursableConsumption:2000,personalConsumption:1000,reimbursementsReceived:500,pendingReimbursements:1500,entries:2,exits:3};data.reports={...totals,month:input?.month,scope:'all',newOnly:false,legacy:{...totals,unclassifiedConsumption:1000,otherMovements:0}};}
+   if(role==='admin'&&action==='history'&&input?.month===noticeMonth&&noticeReads<4){noticeReads++;const item={date:noticeMonth+'-01',type:'SAIDA',productId:'p1',actor:'admin',quantity:1000,cost:1200};data.history={moves:noticeReads===1?[item]:[item,item,{...item,type:'ENTRADA'}]};}
    if(!Object.hasOwn(data,action)){unexpected.push(action);return route.fulfill({status:403,headers,json:{error:'Operação bloqueada no teste'}})}
    return route.fulfill({headers,json:data[action]});
   }
@@ -52,6 +56,24 @@ async function scenario({width,height,role,operations}){
   assert.equal(await page.locator('#catalog .item').count(),4);
   assert.match(await page.locator('#totals').innerText(),/3 produtos ativos/);
   await checkWidth(page);
+  if(role==='admin'){
+   await checkVisible(page,'movementNotices');
+   await page.locator('#noticeCheck').click();
+   await page.locator('#noticeStatus').filter({hasText:'Referência inicial registrada'}).waitFor();
+   assert.equal(await page.locator('#noticeSummary').innerText(),'');
+   await page.locator('#noticeCheck').click();
+   await page.locator('#noticeSummary').filter({hasText:'2 nova(s)'}).waitFor();
+   assert.match(await page.locator('#noticeSummary').innerText(),/1 entrada.*1 saída/);
+   await page.locator('#noticeClear').click();assert.equal(await page.locator('#noticeSummary').innerText(),'');
+   await page.locator('#noticeCheck').click();
+   await page.locator('#noticeStatus').filter({hasText:'Nenhuma nova movimentação'}).waitFor();
+   assert.equal(await page.locator('#noticeSummary').innerText(),'');
+   await page.locator('#noticeAuto').check();
+   await page.waitForFunction(()=>document.getElementById('noticeAuto').checked);
+   await page.locator('#noticeAuto').uncheck();
+   await page.locator('#noticeStatus').filter({hasText:'Monitoramento pausado nesta sessão'}).waitFor();
+   await checkWidth(page);
+  }else{await checkHidden(page,'movementNotices');assert.equal(actions.includes('history'),false)}
   assert.equal(await page.locator('#navStock').getAttribute('aria-current'),'page');
   if(width>800)assert.ok(await page.locator('nav').evaluate(e=>e.getBoundingClientRect().right<document.querySelector('#stockPanel').getBoundingClientRect().left));
   else assert.ok(await page.locator('nav').evaluate(e=>e.getBoundingClientRect().bottom<=document.querySelector('#stockPanel').getBoundingClientRect().top));
@@ -142,7 +164,7 @@ async function scenario({width,height,role,operations}){
    await page.locator('#reports').click();await checkHidden(page,'historyBody');await page.locator('#query').filter({hasText:'Competência: 2026-10'}).waitFor({state:'visible'});assert.match(await page.locator('#query').innerText(),/Competência: 2026-10/);
    await page.locator('#reimbursements').click();await page.locator('#query').filter({hasText:'Sem reembolsos.'}).waitFor({state:'visible'});assert.match(await page.locator('#query').innerText(),/Sem reembolsos/);
   }
-  await page.locator('#logout').click();await checkHidden(page,'workspace');assert.equal(await page.locator('#financeMetrics').innerText(),'');assert.equal(await page.locator('#shoppingText').inputValue(),'');assert.equal(await page.locator('#historyRows tr').count(),0);
+  await page.locator('#logout').click();await checkHidden(page,'workspace');await checkHidden(page,'movementNotices');assert.equal(await page.locator('#noticeSummary').innerText(),'');assert.equal(await page.locator('#noticeAuto').isChecked(),false);assert.equal(await page.locator('#financeMetrics').innerText(),'');assert.equal(await page.locator('#shoppingText').inputValue(),'');assert.equal(await page.locator('#historyRows tr').count(),0);
   await page.reload();
   assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
