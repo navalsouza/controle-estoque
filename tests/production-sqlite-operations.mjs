@@ -59,6 +59,37 @@ try{
  assert.equal(replay().balances[0].quantity,1000);
  assert.equal(snapshot().revision,3);
  assert.deepEqual(JSON.parse(snapshot().payload).archive,state.archive);
+ // Web Push registration must be isolated from stock, even when enabled.
+ const beforePush=snapshot(),pushEnv={...live,ENABLE_PRODUCTION_PUSH_REGISTRATION:'true',PUSH_VAPID_PUBLIC_KEY:'B'+'A'.repeat(86)};
+ assert.equal((await call('pushConfig')).body.enabled,false);
+ assert.equal((await call('pushConfig',{},'u',pushEnv)).status,403);
+ db.exec(readFileSync(new URL('../server/push-schema.sql',import.meta.url),'utf8'));
+ db.exec(readFileSync(new URL('../server/push-schema.sql',import.meta.url),'utf8'));
+ user.run('b','segundo_admin_teste','admin',1,0,'{}',0);
+ const config=await call('pushConfig',{},'a',pushEnv);
+ assert.equal(config.body.enabled,true);assert.equal(config.body.deliveryEnabled,false);
+ const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/ficticio-0',label:'Celular teste',consent:true,publicKey:pushEnv.PUSH_VAPID_PUBLIC_KEY};
+ assert.notEqual((await call('pushSubscribe',subscription)).status,200);
+ assert.notEqual((await call('pushSubscribe',{...subscription,consent:false},'a',pushEnv)).status,200);
+ assert.notEqual((await call('pushSubscribe',{...subscription,endpoint:'https://evil.invalid/device'},'a',pushEnv)).status,200);
+ assert.equal((await call('pushSubscribe',subscription,'u',pushEnv)).status,403);
+ const first=await call('pushSubscribe',subscription,'a',pushEnv);
+ assert.equal(first.status,200);assert.match(first.body.id,/^[a-f0-9]{64}$/);assert.equal(first.body.deliveryEnabled,false);
+ assert.equal((await call('pushSubscribe',subscription,'b',pushEnv)).status,400);
+ assert.equal((await call('pushRevoke',{id:first.body.id},'b',pushEnv)).status,200);
+ const listed=(await call('pushDevices',{},'a',pushEnv)).body.devices;
+ assert.equal(listed.length,1);assert.equal(listed[0].id,first.body.id);assert.equal(Object.hasOwn(listed[0],'endpoint'),false);
+ assert.equal((await call('pushDevices',{},'b',pushEnv)).body.devices.length,0);
+ for(let i=1;i<5;i++)assert.equal((await call('pushSubscribe',{...subscription,endpoint:'https://fcm.googleapis.com/fcm/send/ficticio-'+i},'a',pushEnv)).status,200);
+ assert.equal((await call('pushSubscribe',{...subscription,endpoint:'https://fcm.googleapis.com/fcm/send/ficticio-5'},'a',pushEnv)).status,400);
+ assert.equal((await call('pushSubscribe',{...subscription,label:'Celular renomeado'},'a',pushEnv)).status,200);
+ assert.equal((await call('pushDevices',{},'a',pushEnv)).body.devices.length,5);
+ assert.equal((await call('pushRevoke',{id:first.body.id},'a',live)).status,200);
+ assert.equal((await call('pushRevoke',{id:first.body.id},'a',live)).status,200);
+ assert.equal((await call('pushDevices',{},'a',pushEnv)).body.devices.length,4);
+ assert.equal((await call('pushSubscribe',{...subscription,endpoint:'https://fcm.googleapis.com/fcm/send/ficticio-5'},'a',pushEnv)).status,200);
+ assert.deepEqual(snapshot(),beforePush);
  assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+ console.log('Web Push registrations: role, consent, ownership, caps, revocation, disabled delivery and preserved stock passed.');
  console.log('Production Worker + SQLite: FIFO, entry, withdrawal, reimbursement, idempotency, atomic failure, role restrictions and preserved archive passed.');
 }finally{db.close()}
