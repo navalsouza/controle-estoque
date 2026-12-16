@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {writeFileSync} from 'node:fs';
+import '../production/exports.js';
+import '../interface/catalog.js';
+const E=globalThis.EstoqueExports,C=globalThis.EstoqueCatalog;
+const p={name:'Açaí & <teste>',category:'Polpas',unit:'kg',quantity:1500,min:2000,ideal:4000,active:true,cost:12345};
+const stock=E.stock([p,{...p,active:false}],C.classify);
+assert.equal(stock.rows.length,2);assert.equal(stock.rows[0][3],1.5);assert.equal(stock.rows[0][8],123.45);
+assert.equal(E.stock([p,{...p,active:false}],C.classify,true).rows.length,1);
+assert.equal(E.history([{date:'2026-12-01',type:'SAIDA',name:'Açaí',actor:'admin',quantity:500,unit:'kg',cost:250}],'2026-12').rows[0][6],2.5);
+assert.equal(E.shopping({list:[{name:'Açaí',category:'Polpas',unit:'kg',buy:1500,estimate:null}],known:0,unknown:1}).rows[0][4],null);
+assert.equal(E.reimbursements([{date:'2026-12-01',productId:'p1',status:'PENDENTE',cost:250}]).rows[0][4],null);
+assert.equal(E.finance({purchases:100,businessConsumption:20,personalConsumption:10,reimbursableConsumption:5,unclassifiedConsumption:0,totalConsumption:35,reimbursementsReceived:0,pendingReimbursements:5},'2026-12').rows[0][1],1);
+const report={title:'Teste',notes:['Valores em reais'],headers:['Produto','Valor','Sem preço'],rows:[['=1+1',123.45,null],['Açaí & <teste>',1.5,null],['@SUM(A1)',0,null]]};
+writeFileSync('/tmp/estoque-export-test.xlsx',E.workbook(report));
+assert.throws(()=>E.workbook({...report,rows:[[1,2]]}));
+assert.throws(()=>E.workbook({...report,rows:[[1,Infinity,null]]}));
+console.log('Exportações: valores numéricos, texto e custos ausentes aprovados.');
