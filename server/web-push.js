@@ -1,6 +1,6 @@
 (function(root){'use strict';
 // VAPID transport foundation. No payload, no stock or account details sent to push services.
-// Do not call this transport until authenticated subscription storage is implemented.
+// Called only by the scheduled, authenticated-subscription delivery pipeline.
 const hosts=new Set(['fcm.googleapis.com','updates.push.services.mozilla.com','web.push.apple.com','notify.windows.com','wns2-par02p.notify.windows.com']);
 const enc=new TextEncoder();
 const b64=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -36,7 +36,7 @@ async function authorization({url,privateJwk,publicKey,subject,now=Date.now()}){
 async function send(config,transport=fetch){
  const url=endpoint(config.url);
  const auth=await authorization(config);
- const response=await transport(url.href,{method:'POST',headers:{Authorization:auth,TTL:'300',Urgency:'normal'},redirect:'error'});
+ const response=await transport(url.href,{method:'POST',headers:{Authorization:auth,TTL:'300',Urgency:'normal'},redirect:'error',signal:AbortSignal.timeout(8000)});
  if(response.status===201||response.status===202)return 'accepted';
  if(response.status===404||response.status===410)return 'expired';
  if(response.status===429||response.status>=500)return 'retry';
