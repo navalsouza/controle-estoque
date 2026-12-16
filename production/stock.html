@@ -72,7 +72,7 @@ pre:empty{display:none}
 @media(max-width:420px){.finance-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.finance-card{padding:10px}.finance-card strong{font-size:18px}.finance-table{font-size:12px}.finance-table th,.finance-table td{padding:8px 3px}}
 .shopping-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,150px);gap:10px;border:1px solid var(--line);border-left:4px solid var(--line);border-radius:12px;padding:12px;margin:8px 0;align-items:center;overflow-wrap:anywhere}
 .shopping-card.faltando,.shopping-card.muito-baixo{border-left-color:var(--danger)}.shopping-card.baixo{border-left-color:var(--warn)}
-.shopping-card label{min-width:0;margin:0}.shopping-card label:first-child{display:flex;align-items:center;gap:8px}.shopping-card input[type=checkbox]{flex:none}.shopping-detail{grid-column:1/-1;color:var(--muted);font-size:13px}
+.shopping-card label{min-width:0;margin:0}.shopping-card label:nth-child(3){grid-column:1/-1;max-width:240px}.shopping-card label:nth-child(3) input{width:100%;box-sizing:border-box}.shopping-card label:first-child{display:flex;align-items:center;gap:8px}.shopping-card input[type=checkbox]{flex:none}.shopping-detail{grid-column:1/-1;color:var(--muted);font-size:13px}
 #shoppingText{width:100%;min-height:140px;resize:vertical;font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:10px}
 #shoppingSummary{background:var(--soft);padding:12px;border-radius:10px;margin:12px 0}.shopping-actions{margin:12px 0}
 @media(max-width:420px){.shopping-card{grid-template-columns:minmax(0,1fr) 90px}.shopping-actions button{flex:1 1 130px}}
