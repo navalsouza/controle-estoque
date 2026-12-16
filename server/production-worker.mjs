@@ -6,6 +6,7 @@ import './google-identity.js';
 import './service.js';
 import './d1-store.js';
 import './photo.js';
+import './backup-retention.js';
 import '../production/recovery-format.js';
 
 const ORIGIN='https://controle-estoque-2u3.pages.dev';
@@ -99,9 +100,17 @@ export function createProduction({verifyToken,today=day}={}){
     return json(200,{...prepared.summary,committed:true},allowed);
    }
    if(env.ENABLE_STOCK_API!=='true'){
-    const reads=admin?['home','stock','history','reports','ownReimbursements','users','backup','photoList','photoBackup','recoveryBackup']:['home','stock','history','reports','ownReimbursements','photoList'];
+    const reads=admin?['home','stock','history','reports','ownReimbursements','users','backup','photoList','photoBackup','recoveryBackup','backupRetentionPreview']:['home','stock','history','reports','ownReimbursements','photoList'];
     if(!readOnly(env)||row?.active!==1||!reads.includes(action))return json(503,{error:'Operações reais bloqueadas.'},allowed);
     // Existing service and photo authorization still enforce the individual profile.
+   }
+   if(action==='backupRetentionPreview'){
+    if(!admin)return json(403,{error:'Acesso administrativo necessário.'},allowed);
+    if(env.ENABLE_PRODUCTION_RETENTION_PREVIEW!=='true')return json(503,{error:'Simulação de retenção ainda desativada no servidor.'},allowed);
+    const result=await globalThis.EstoqueBackupRetention.preview(env.STOCK_BACKUPS);
+    const live=await db.prepare('SELECT subject,username,role,active,reimbursable,permissions,revision FROM stock_users WHERE subject=?').bind(principal.subject).first();
+    if(live?.role!=='admin'||live.active!==1||live.revision!==row.revision)return json(403,{error:'Perfil alterado; entre novamente.'},allowed);
+    return json(200,result,allowed);
    }
    if(action==='recoveryBackup'){
     if(!admin)return json(403,{error:'Acesso administrativo necessário.'},allowed);
