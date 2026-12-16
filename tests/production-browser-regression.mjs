@@ -80,6 +80,29 @@ async function scenario({width,height,role,operations}){
    await page.locator('#financeMonth').fill('2026-01');await checkHidden(page,'financeBody');
    await page.locator('#financeReload').click();await checkVisible(page,'financeBody');
    assert.match(await page.locator('#financeCompare').innerText(),/2025-12/);
+   await page.locator('#financeShopping').click();
+   await checkVisible(page,'shoppingBody');await checkWidth(page);
+   assert.equal(await page.locator('#shoppingRows .shopping-card').count(),3);
+   assert.match(await page.locator('#shoppingSummary').innerText(),/960,00/);
+   assert.match(await page.locator('#shoppingSummary').innerText(),/1 sem preço/);
+   assert.match(await page.locator('#shoppingText').inputValue(),/Açaí: 10 un/);
+   assert.match(await page.locator('#shoppingText').inputValue(),/Chocolate: 8 un/);
+   assert.doesNotMatch(await page.locator('#shoppingText').inputValue(),/Morango|R\$/);
+   await page.screenshot({path:out+'/compras-'+width+'-escuro.png',fullPage:true});
+   await page.locator('#themeToggle').click();await checkWidth(page);
+   await page.screenshot({path:out+'/compras-'+width+'-claro.png',fullPage:true});
+   await page.locator('#themeToggle').click();
+   await page.locator('#shoppingNone').click();
+   assert.equal(await page.locator('#shoppingCopy').isDisabled(),true);
+   await page.locator('#shoppingAll').click();
+   await page.locator('#shoppingFilter').selectOption('faltando');
+   assert.equal(await page.locator('#shoppingRows .shopping-card').count(),1);
+   const amount=page.locator('#shoppingRows input[type=number]');
+   await amount.fill('9');await amount.press('Tab');
+   assert.match(await page.locator('#shoppingText').inputValue(),/Chocolate: 9 un/);
+   await page.locator('#shoppingReload').click();await checkVisible(page,'shoppingBody');
+   assert.match(await page.locator('#shoppingText').inputValue(),/Chocolate: 8 un/);
+   assert.equal(actions.includes('shopping'),false);
    await page.locator('#navStock').click();
    await page.locator('#newProduct').click();await checkVisible(page,'editor');await checkWidth(page);
    await page.locator('#closeEditor').click();
@@ -88,13 +111,13 @@ async function scenario({width,height,role,operations}){
    await page.locator('#navBackup').click();await checkVisible(page,'backupPanel');await checkWidth(page);
    assert.equal(await page.locator('#navBackup').getAttribute('aria-current'),'page');
   }else{
-   await checkHidden(page,'navBackup');await checkHidden(page,'navUsers');await checkHidden(page,'navFinance');await checkHidden(page,'financeBody');assert.equal(actions.includes('reports'),false);await checkHidden(page,'newProduct');await checkHidden(page,'openEntry');
+   await checkHidden(page,'navBackup');await checkHidden(page,'navUsers');await checkHidden(page,'navFinance');await checkHidden(page,'navShopping');await checkHidden(page,'shoppingBody');await checkHidden(page,'financeBody');assert.equal(actions.includes('reports'),false);await checkHidden(page,'newProduct');await checkHidden(page,'openEntry');
    assert.equal(await page.locator('#catalog .item').getByText('Valor:',{exact:false}).count(),0);
    if(operations!=='enabled')assert.equal(await page.getByRole('button',{name:'Adicionar retirada'}).count(),0);
   }
   await page.locator('#navHistory').click();await checkVisible(page,'historyPanel');await checkWidth(page);
   if(role!=='admin'){await checkHidden(page,'history');await checkHidden(page,'reports');await checkVisible(page,'reimbursements')}
-  await page.locator('#logout').click();await checkHidden(page,'workspace');assert.equal(await page.locator('#financeMetrics').innerText(),'');
+  await page.locator('#logout').click();await checkHidden(page,'workspace');assert.equal(await page.locator('#financeMetrics').innerText(),'');assert.equal(await page.locator('#shoppingText').inputValue(),'');
   await page.reload();
   assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
