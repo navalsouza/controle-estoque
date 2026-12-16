@@ -242,7 +242,7 @@ function resetNotices(){
 }
 function showNotices(){
  const {entries,exits,other}=noticeUnread,total=entries+exits+other;
- $('noticeSummary').textContent=total?total+' nova(s) movimentação(ões) · '+entries+' entrada(s) · '+exits+' saída(s)'+(other?' · '+other+' outra(s)'):'';
+ $('noticeSummary').textContent=total?total+' nova(s) movimentação(ões) · '+entries+' entrada(s) · '+exits+' saída(s)'+(other?' · '+other+' outra(s)':''):'';
  $('noticeClear').hidden=!total;
 }
 async function checkNotices(){
