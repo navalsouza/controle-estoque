@@ -58,7 +58,13 @@ npx wrangler d1 execute controle-estoque-recuperacao --remote --file=recuperacao
 No PowerShell local, na pasta do repositório e com o Wrangler autenticado:
 ```powershell
 $q = node server/recovery-d1-verify.mjs --query
-npx wrangler d1 execute controle-estoque-recuperacao --remote --json --command "$q" | Set-Content -Encoding utf8 leitura-d1.json
+# Windows PowerShell 5.1: configure a codificação antes de capturar stdout.
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+[Console]::OutputEncoding = $utf8
+$OutputEncoding = $utf8
+$resposta = wrangler.cmd d1 execute controle-estoque-recuperacao --remote --json --command "$q"
+if ($LASTEXITCODE -ne 0) { throw "Falha na consulta D1." }
+[System.IO.File]::WriteAllText((Join-Path (Get-Location).Path "leitura-d1.json"), ($resposta -join "`n"), $utf8)
 node server/recovery-d1-verify.mjs backup.json leitura-d1.json
 ```
-Use o mesmo envelope da importação e confirme o ID do banco de recuperação antes da leitura. A consulta só usa SELECT. O verificador reconstrói o envelope com estoque, usuários e fotos na ordem original, valida seu conteúdo e exige igualdade do SHA-256 original. Resultado esperado: integrity=ok, environment=recovery. Se a CLI retornar uma resposta incompleta ou exceder limites, não considere a recuperação aprovada. Os arquivos JSON e SQL contêm dados privados; mantenha-os fora do repositório e de pastas compartilhadas. O teste automatizado simula o formato JSON do Wrangler; a execução no serviço remoto continua necessária.
+Use o mesmo envelope da importação e confirme o ID do banco de recuperação antes da leitura. A consulta só usa SELECT. O verificador reconstrói o envelope com estoque, usuários e fotos na ordem original, valida seu conteúdo e exige igualdade do SHA-256 original. Resultado esperado: integrity=ok, environment=recovery. Se a CLI retornar uma resposta incompleta ou exceder limites, não considere a recuperação aprovada. Os arquivos JSON e SQL contêm dados privados; mantenha-os fora do repositório e de pastas compartilhadas. O teste automatizado simula o formato JSON do Wrangler; a execução no serviço remoto continua necessária para cada novo ensaio. Em 16/12/2026, a restauração de um backup R2 em D1 remoto separado foi validada por igualdade SHA-256 após ajustar a codificação UTF-8 do PowerShell 5.1. O ensaio continha o histórico migrado e os usuários, mas não eventos operacionais posteriores à migração nem fotos personalizadas. Uma divergência de hash deve impedir a aprovação; não repetir importação nem alterar dados antes de investigar a codificação e o conteúdo.
