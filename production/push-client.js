@@ -36,7 +36,7 @@ async function register({manager,permission,config,label,call,isCurrent}){
   check(isCurrent()&&response?.id===id&&pattern.test(response.id),'Cadastro não confirmado. Consulte os dispositivos.');
   return response;
  }catch(e){
-  if(created&&subscription&&!attempted)try{await subscription.unsubscribe()}catch{}
+  if(created&&subscription&&(!attempted||!isCurrent()))try{await subscription.unsubscribe()}catch{}
   // Once the API was called, keep the local subscription so a possibly committed
   // registration can be revoked. Never claim success on an ambiguous response.
   throw e;
