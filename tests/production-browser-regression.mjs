@@ -190,7 +190,7 @@ async function scenario({width,height,role,operations}){
   await page.locator('#navPreferences').click();await checkVisible(page,'preferencesPanel');
   await page.locator('#prefTheme').selectOption('light');await page.locator('#prefDensity').selectOption('compact');
   if(role==='admin'){await page.locator('#prefStart').selectOption('shopping');await page.locator('#prefHistory').selectOption('old');await page.locator('#prefShopping').selectOption('faltando')}
-  else{await checkHidden(page,'prefShoppingLabel');await checkHidden(page,'prefMonitorLabel');assert.equal(await page.locator('#prefStart option[value=finance]').isDisabled(),true)}
+  else{await checkHidden(page,'prefShoppingLabel');await checkHidden(page,'prefMonitorLabel');assert.equal(await page.locator('#prefStart option[value=finance]').evaluate(option=>option.disabled),true)}
   await page.locator('#prefSave').click();assert.match(await page.locator('#prefStatus').innerText(),/salvas neste dispositivo/);
   assert.equal(await page.locator('html').getAttribute('data-density'),'compact');assert.equal(await page.locator('html').getAttribute('data-theme'),'light');await checkWidth(page);
   await page.locator('#logout').click();await checkHidden(page,'workspace');assert.equal(await page.locator('html').getAttribute('data-density'),'normal');
