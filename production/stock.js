@@ -376,7 +376,7 @@ $('pushLoad').onclick=()=>void pushAction(async n=>{
  const manager=await browserPushManager();if(!pushCurrent(n))return;pushManager=manager;
  const sub=manager?await manager.getSubscription():null;if(!pushCurrent(n))return;$('pushDisableLocal').hidden=!sub;
  const config=await call('pushConfig');if(!pushCurrent(n))return;pushConfig=config;
- if(!Push.validConfig(config)){$('pushStatus').textContent='Cadastro de notificações ainda desabilitado no servidor.';return}
+ if(!Push.validConfig(config)){try{await showPushDevices(n)}catch{}if(pushCurrent(n))$('pushStatus').textContent='Cadastro de notificações ainda desabilitado no servidor.';return}
  $('pushRegistration').hidden=false;await showPushDevices(n);if(!pushCurrent(n))return;
  $('pushStatus').textContent=!manager?'Navegador sem suporte ou aplicativo ainda inicializando. Tente consultar novamente.':config.deliveryEnabled?'Cadastro disponível.':'Cadastro disponível; envio de notificações ainda desativado.';
 });
@@ -397,7 +397,7 @@ $('pushDisableLocal').onclick=()=>void pushAction(async n=>{
  const id=await Push.deviceId(sub.endpoint);if(!pushCurrent(n))return;
  const result=await Push.revoke({manager:pushManager,call,id,isCurrent:()=>pushCurrent(n)});if(!pushCurrent(n))return;
  $('pushDisableLocal').hidden=result.local;$('pushStatus').textContent=result.local?'Dispositivo desativado.':'Revogado no servidor; não foi possível remover a inscrição local.';
- if(Push.validConfig(pushConfig))await showPushDevices(n);
+ try{await showPushDevices(n)}catch{}
 });
 async function endSession(){
  if(logoutRunning)return;
