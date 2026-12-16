@@ -39,6 +39,10 @@ jobs:
         run: node tests/production-history-regression.mjs
       - name: Testar detecção de novas movimentações
         run: node tests/production-notifications-regression.mjs
+      - name: Testar exportações XLSX e relatórios
+        run: |
+          node tests/production-exports-regression.mjs
+          python3 tests/production-xlsx-verify.py
       - name: Validar contrato visual e controles da interface de produção
         run: node tests/production-ui-regression.mjs
       - name: Verificar sintaxe JavaScript
@@ -59,6 +63,7 @@ jobs:
           test -s dist/production/dashboard.js
           test -s dist/production/shopping.js
           test -s dist/production/history.js
+          test -s dist/production/exports.js
           test -s dist/production/drive-backup.js
           test -s dist/production/drive-controller.js
           test -s dist/production/recovery-format.js
@@ -74,7 +79,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: interface-v14-capturas-ficticias
+          name: interface-v15-capturas-ficticias
           path: ui-test-artifacts/
           if-no-files-found: ignore
           retention-days: 7
