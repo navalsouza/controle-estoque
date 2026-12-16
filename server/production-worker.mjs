@@ -6,6 +6,8 @@ import './google-identity.js';
 import './service.js';
 import './d1-store.js';
 import './photo.js';
+import './web-push.js';
+import './push-devices.js';
 import '../production/recovery-format.js';
 
 const ORIGIN='https://controle-estoque-2u3.pages.dev';
@@ -102,6 +104,13 @@ export function createProduction({verifyToken,today=day}={}){
     const reads=admin?['home','stock','history','reports','ownReimbursements','users','backup','photoList','photoBackup','recoveryBackup']:['home','stock','history','reports','ownReimbursements','photoList'];
     if(!readOnly(env)||row?.active!==1||!reads.includes(action))return json(503,{error:'Operações reais bloqueadas.'},allowed);
     // Existing service and photo authorization still enforce the individual profile.
+   }
+   if(['pushConfig','pushDevices','pushSubscribe','pushRevoke'].includes(action)){
+    if(!admin)return json(403,{error:'Acesso administrativo necessário.'},allowed);
+    const enabled=env.ENABLE_PRODUCTION_PUSH_REGISTRATION==='true';
+    if(!enabled&&action==='pushDevices')return json(503,{error:'Cadastro de dispositivos desativado.'},allowed);
+    const devices=globalThis.EstoquePushDevices.create({db,principal,row,enabled,publicKey:env.PUSH_VAPID_PUBLIC_KEY});
+    return json(200,await devices.execute(action,input),allowed);
    }
    if(action==='recoveryBackup'){
     if(!admin)return json(403,{error:'Acesso administrativo necessário.'},allowed);
