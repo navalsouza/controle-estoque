@@ -29,7 +29,7 @@ const checkHidden=async(p,id)=>assert.equal(await p.locator('#'+id).isVisible(),
 const checkWidth=async(p)=>assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Rolagem horizontal indevida');
 async function scenario({width,height,role,operations}){
  const context=await browser.newContext({viewport:{width,height},colorScheme:'light'}),page=await context.newPage(),errors=[],actions=[],unexpected=[];
- let noticeReads=0;
+ let noticeReads=0,subject='test';
  page.on('pageerror',e=>errors.push(e.message));
  await context.route('**/*',async route=>{
   const req=route.request(),url=req.url();
@@ -40,7 +40,7 @@ async function scenario({width,height,role,operations}){
    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
    const {action,input}=req.postDataJSON();actions.push(action);
    assert.equal(req.headers().authorization,'Bearer fictional-token');
-   const data={identity:{profile:{subject:'test',username:'Perfil fictício',role,active:true,reimbursable:true,permissions:{estoque:true}},email:'test@example.invalid',operations},stock:{products,revision:0},photoList:{items:[]},users:{users:[]},ownReimbursements:{items:[]}};
+   const data={identity:{profile:{subject,username:'Perfil fictício',role,active:true,reimbursable:true,permissions:{estoque:true}},email:'test@example.invalid',operations},stock:{products,revision:0},photoList:{items:[]},users:{users:[]},ownReimbursements:{items:[]}};
    if(role==='admin'){data.history={moves:input?.month==='2026-09'?[...Array.from({length:28},()=>({date:'2026-09-01',type:'ENTRADA',productId:'p1',actor:'admin',quantity:1000,cost:1200})),{date:'2026-09-02',type:'SAIDA',productId:'p3',actor:'operador',quantity:1000,cost:1599},{date:'2026-09-03',type:'SAIDA',productId:'legacy-id',actor:'operador',quantity:1000,cost:500}]:[]};const totals={purchases:10000,businessConsumption:3000,reimbursableConsumption:2000,personalConsumption:1000,reimbursementsReceived:500,pendingReimbursements:1500,entries:2,exits:3};data.reports={...totals,month:input?.month,scope:'all',newOnly:false,legacy:{...totals,unclassifiedConsumption:1000,otherMovements:0}};}
    if(role==='admin'&&action==='history'&&input?.month===noticeMonth&&noticeReads<4){noticeReads++;const item={date:noticeMonth+'-01',type:'SAIDA',productId:'p1',actor:'admin',quantity:1000,cost:1200};data.history={moves:noticeReads===1?[item]:[item,item,{...item,type:'ENTRADA'}]};}
    if(!Object.hasOwn(data,action)){unexpected.push(action);return route.fulfill({status:403,headers,json:{error:'Operação bloqueada no teste'}})}
@@ -184,6 +184,28 @@ async function scenario({width,height,role,operations}){
   await page.locator('#logout').click();await checkHidden(page,'workspace');await checkHidden(page,'movementNotices');await checkHidden(page,'exportBody');assert.equal(await page.locator('#exportPreview').innerText(),'');assert.equal(await page.locator('#noticeSummary').innerText(),'');assert.equal(await page.locator('#noticeAuto').isChecked(),false);assert.equal(await page.locator('#financeMetrics').innerText(),'');assert.equal(await page.locator('#shoppingText').inputValue(),'');assert.equal(await page.locator('#historyRows tr').count(),0);
   await page.reload();
   assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+  // Save and reload per-account UI choices, then switch account in the same browser.
+  await page.getByRole('button',{name:'Entrar teste'}).click();
+  await page.locator('#catalog .item').first().waitFor();
+  await page.locator('#navPreferences').click();await checkVisible(page,'preferencesPanel');
+  await page.locator('#prefTheme').selectOption('light');await page.locator('#prefDensity').selectOption('compact');
+  if(role==='admin'){await page.locator('#prefStart').selectOption('shopping');await page.locator('#prefHistory').selectOption('old');await page.locator('#prefShopping').selectOption('faltando')}
+  else{await checkHidden(page,'prefShoppingLabel');await checkHidden(page,'prefMonitorLabel');assert.equal(await page.locator('#prefStart option[value=finance]').evaluate(option=>option.disabled),true)}
+  await page.locator('#prefSave').click();assert.match(await page.locator('#prefStatus').innerText(),/salvas neste dispositivo/);
+  assert.equal(await page.locator('html').getAttribute('data-density'),'compact');assert.equal(await page.locator('html').getAttribute('data-theme'),'light');await checkWidth(page);
+  await page.locator('#logout').click();await checkHidden(page,'workspace');assert.equal(await page.locator('html').getAttribute('data-density'),'normal');
+  await page.reload();await page.getByRole('button',{name:'Entrar teste'}).click();
+  if(role==='admin'){await checkVisible(page,'shoppingBody');assert.equal(await page.locator('#shoppingFilter').inputValue(),'faltando')}
+  else await page.locator('#catalog .item').first().waitFor();
+  assert.equal(await page.locator('html').getAttribute('data-density'),'compact');
+  assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+  await page.locator('#logout').click();subject='second-fictional-account';
+  await page.getByRole('button',{name:'Entrar teste'}).click();await page.locator('#catalog .item').first().waitFor();
+  assert.equal(await page.locator('html').getAttribute('data-density'),'normal');
+  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+  await page.locator('#navPreferences').click();await checkVisible(page,'preferencesPanel');assert.equal(await page.locator('#prefStart').inputValue(),'stock');
+  await page.locator('#prefReset').click();assert.match(await page.locator('#prefStatus').innerText(),/restauradas/);
+  await page.locator('#logout').click();
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
   assert.ok(actions.includes('identity')&&actions.includes('stock'));
  }finally{await context.close()}

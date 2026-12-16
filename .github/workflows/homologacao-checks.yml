@@ -43,6 +43,8 @@ jobs:
         run: |
           node tests/production-exports-regression.mjs
           python3 tests/production-xlsx-verify.py
+      - name: Testar preferências individuais locais
+        run: node tests/production-preferences-regression.mjs
       - name: Validar contrato visual e controles da interface de produção
         run: node tests/production-ui-regression.mjs
       - name: Verificar sintaxe JavaScript
@@ -64,6 +66,7 @@ jobs:
           test -s dist/production/shopping.js
           test -s dist/production/history.js
           test -s dist/production/exports.js
+          test -s dist/production/preferences.js
           test -s dist/production/drive-backup.js
           test -s dist/production/drive-controller.js
           test -s dist/production/recovery-format.js
