@@ -31,6 +31,8 @@ jobs:
         run: node tests/production-recovery-regression.mjs
       - name: Testar movimentações de produção em SQLite isolado
         run: node tests/production-sqlite-operations.mjs
+      - name: Validar contrato visual e controles da interface de produção
+        run: node tests/production-ui-regression.mjs
       - name: Verificar sintaxe JavaScript
         run: find interface homologacao migration server production -name '*.js' -print0 | xargs -0 -n 1 node --check
       - name: Verificar arquivo único do Worker
