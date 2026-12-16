@@ -45,6 +45,8 @@ jobs:
           python3 tests/production-xlsx-verify.py
       - name: Testar preferências individuais locais
         run: node tests/production-preferences-regression.mjs
+      - name: Testar base Web Push sem envios externos
+        run: node tests/production-web-push-regression.mjs
       - name: Validar contrato visual e controles da interface de produção
         run: node tests/production-ui-regression.mjs
       - name: Verificar sintaxe JavaScript
