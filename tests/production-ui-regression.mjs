@@ -15,7 +15,7 @@ assert.match(html,/\[hidden\]\{display:none!important\}/);
 assert.match(html,/grid-template-columns:218px minmax\(0,1fr\)/);
 assert.match(html,/@media\(max-width:800px\)/);
 assert.match(html,/data-theme="dark"/);
-assert.match(html,/stock\.js\?v=16/);
+assert.match(html,/stock\.js\?v=16\.1/);
 assert.match(js,/estoque\.production\.theme\.v1/);
 assert.match(js,/Authorization:'Bearer '\+credential/);
 assert.match(js,/\$\('navBackup'\)\.hidden=!admin\(\)/);
