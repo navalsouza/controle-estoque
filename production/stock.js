@@ -15,14 +15,14 @@ async function call(action,input={}){
  if(res.status===401){reset();throw Error('Sessão expirada. Entre novamente.')}
  if(!res.ok)throw Error((data.error||'Operação indisponível')+' (HTTP '+res.status+')');return data;
 }
-function reset(){resetNotices();clearHistory();$('stockAlert').hidden=true;$('stockAlertText').textContent='';$('stockAlertShopping').hidden=true;clearShopping();$('navShopping').hidden=true;clearFinance();$('navFinance').hidden=true;writable=false;stopDrive();verifiedEmail=null;stopScan();$('scanCode').value='';$('scanStatus').textContent='';epoch++;token=null;profile=null;products=[];revision=null;photos=new Map();cart=new Map();pending=null;editing=null;editorRevision=null;busy=false;staff=[];settleItems=[];$('userSelect').replaceChildren();$('settleSelect').replaceChildren();$('settlePanel').hidden=true;$('userSubject').value='';$('userName').value='';$('workspace').hidden=true;$('logout').hidden=true;$('locked').hidden=false;$('profile').textContent='';$('catalog').replaceChildren();$('cart').replaceChildren();$('query').textContent='';$('backupStatus').textContent='';$('editor').hidden=true;$('entryPanel').hidden=true;$('photoFile').value='';$('photoCamera').value='';$('verifyFile').value='';renderPending()}
+function reset(){clearExport();$('navExport').hidden=true;resetNotices();clearHistory();$('stockAlert').hidden=true;$('stockAlertText').textContent='';$('stockAlertShopping').hidden=true;clearShopping();$('navShopping').hidden=true;clearFinance();$('navFinance').hidden=true;writable=false;stopDrive();verifiedEmail=null;stopScan();$('scanCode').value='';$('scanStatus').textContent='';epoch++;token=null;profile=null;products=[];revision=null;photos=new Map();cart=new Map();pending=null;editing=null;editorRevision=null;busy=false;staff=[];settleItems=[];$('userSelect').replaceChildren();$('settleSelect').replaceChildren();$('settlePanel').hidden=true;$('userSubject').value='';$('userName').value='';$('workspace').hidden=true;$('logout').hidden=true;$('locked').hidden=false;$('profile').textContent='';$('catalog').replaceChildren();$('cart').replaceChildren();$('query').textContent='';$('backupStatus').textContent='';$('editor').hidden=true;$('entryPanel').hidden=true;$('photoFile').value='';$('photoCamera').value='';$('verifyFile').value='';renderPending()}
 const pendingPanel=el('div',undefined,'note');pendingPanel.hidden=true;const pendingText=el('p'),retry=el('button','Repetir mesma solicitação'),discard=el('button','Descartar após conferir','secondary');pendingPanel.append(pendingText,retry,discard);$('status').after(pendingPanel);
 function renderPending(){pendingPanel.hidden=!pending||!profile;pendingText.textContent=pending?'Existe uma operação sem confirmação ('+pending.action+'). Consulte o saldo/histórico antes de repetir ou descartar. Nenhuma nova gravação será iniciada.':'';retry.disabled=busy;discard.disabled=busy}
 function task(fn){return async()=>{if(busy)return;const n=epoch;busy=true;renderPending();try{await fn()}catch(e){if(n===epoch||!token)status(e.message)}finally{if(n===epoch){busy=false;renderPending()}}}}
 async function sendPending(){if(!writable)throw Error('Modo somente leitura.');if(!pending)throw Error('Nenhuma solicitação pendente.');const result=await call(pending.action,pending.input);if(result.ok!==true)throw Error('Operação não confirmada.');pending=null;persist();cart.clear();$('editor').hidden=true;$('entryPanel').hidden=true;renderPending();status('Operação confirmada pelo servidor.');try{await refresh()}catch{status('Operação confirmada. Atualize para consultar o saldo.')}}
 async function write(action,input,question){if(!writable)throw Error('Modo somente leitura.');if(pending)throw Error('Confira a solicitação anterior antes de gravar.');if(!confirm(question))return;pending={action,input:{...input,requestId:crypto.randomUUID()}};try{persist()}catch{pending=null;throw Error('Não foi possível guardar a identificação da operação. Nenhuma solicitação enviada.')}renderPending();await sendPending()}
 retry.onclick=task(sendPending);discard.onclick=task(async()=>{if(!pending||!confirm('Confirme somente após conferir o saldo e o histórico. Descartar não desfaz uma operação já gravada.'))return;pending=null;persist();cart.clear();render();status('Solicitação descartada localmente. Nenhum registro apagado.')});
-function openPanel(id){stopScan();for(const p of ['stockPanel','historyPanel','backupPanel','usersPanel','financePanel','shoppingPanel'])$(p).hidden=p!==id;$('editor').hidden=true;$('entryPanel').hidden=true;for(const [panel,nav] of Object.entries({stockPanel:'navStock',historyPanel:'navHistory',backupPanel:'navBackup',usersPanel:'navUsers',financePanel:'navFinance',shoppingPanel:'navShopping'})){if(panel===id)$(nav).setAttribute('aria-current','page');else $(nav).removeAttribute('aria-current')}}
+function openPanel(id){clearExport();stopScan();for(const p of ['stockPanel','historyPanel','backupPanel','usersPanel','financePanel','shoppingPanel','exportPanel'])$(p).hidden=p!==id;$('editor').hidden=true;$('entryPanel').hidden=true;for(const [panel,nav] of Object.entries({stockPanel:'navStock',historyPanel:'navHistory',backupPanel:'navBackup',usersPanel:'navUsers',financePanel:'navFinance',shoppingPanel:'navShopping',exportPanel:'navExport'})){if(panel===id)$(nav).setAttribute('aria-current','page');else $(nav).removeAttribute('aria-current')}}
 async function refresh(){if(!can('estoque'))return;const data=await call('stock');if(!Array.isArray(data.products))throw Error('Catálogo inválido.');products=data.products;revision=data.revision??null;try{const p=await call('photoList');photos=new Map(p.items.map(x=>[x.productId,{version:x.version,src:Photo.url(x.jpeg)}]))}catch{photos=new Map();status('Estoque consultado; fotos privadas indisponíveis.')}render()}
 function image(p){const n=el('img'),custom=photos.get(p.id)?.src,standard=Images.choose(p).src;n.alt=p.name;n.loading='lazy';n.src=custom||(standard.startsWith('product-images/')?'../interface/'+standard:standard);n.onerror=()=>{n.onerror=null;n.src=Images.choose({name:'',category:''}).src};return n}
 function render(){
@@ -274,7 +274,56 @@ $('noticeAuto').onchange=()=>{
  noticeTimer=setInterval(()=>{if(!busy&&!pending&&!document.hidden&&navigator.onLine&&can('historico'))void checkNoticeTask()},60000);
 };
 $('noticeClear').onclick=()=>{if(!can('historico'))return;noticeUnread={entries:0,exits:0,other:0};showNotices()};
-async function login(r){reset();token=r.credential;const n=epoch;try{const d=await call('identity');if(n!==epoch)return;profile=d.profile;verifiedEmail=d.email||null;$('logout').hidden=false;$('profile').textContent=profile?.username||'Conta não vinculada';if(!profile){status('Conta não vinculada. Identificador verificado: '+d.subject+' — informe somente ao administrador.');return}writable=d.operations==='enabled';if((!writable&&d.operations!=='read-only')||!profile.active){status('Conta consultada. Operações ainda bloqueadas ou perfil não autorizado.');return}try{const raw=sessionStorage.getItem(key());pending=raw?JSON.parse(raw):null}catch{pending=null}renderPending();$('locked').hidden=true;$('workspace').hidden=false;$('newProduct').hidden=!writable||!admin();$('openEntry').hidden=!writable||!(admin()||can('compras'));$('scanStart').hidden=!writable;$('scanStop').hidden=!writable;$('scanAdd').hidden=!writable;$('scanCode').disabled=!writable;$('navShopping').hidden=!admin();$('navFinance').hidden=!admin();$('navBackup').hidden=!admin();$('navUsers').hidden=!writable||!admin();$('navStock').hidden=!can('estoque');$('history').hidden=!can('historico');$('movementNotices').hidden=!can('historico');$('reports').hidden=!can('relatorios');$('reimbursements').hidden=!(admin()||profile.reimbursable);$('navHistory').hidden=$('history').hidden&&$('reports').hidden&&$('reimbursements').hidden;openPanel(can('estoque')?'stockPanel':'historyPanel');status(writable?'Identidade e acesso confirmados.':'Validação — somente leitura. Entradas e retiradas bloqueadas.');await refresh()}catch(e){status(e.message)}}
+// Administrative reports are built in memory from existing authenticated reads.
+const E=globalThis.EstoqueExports;
+let exportReport=null,exportGeneration=0;
+function clearExport(){
+ exportGeneration++;exportReport=null;$('exportBody').hidden=true;$('exportPreview').replaceChildren();$('exportPrint').replaceChildren();$('exportPrint').hidden=true;$('exportStatus').textContent='';
+}
+function reportNode(report,limit=report.rows.length){
+ const node=el('div');node.append(el('h1',report.title));
+ for(const note of report.notes)node.append(el('p',note));
+ const table=el('table',undefined,'export-table'),thead=el('thead'),header=el('tr'),tbody=el('tbody');
+ for(const label of report.headers){const th=el('th',label);th.scope='col';header.append(th)}thead.append(header);table.append(thead);
+ for(const row of report.rows.slice(0,limit)){const tr=el('tr');for(const [i,value] of row.entries()){const money=report.headers[i].includes('(R$)');tr.append(el('td',value===null?'—':typeof value==='number'?(money?value.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}):value.toLocaleString('pt-BR',{maximumFractionDigits:3})):value))}tbody.append(tr)}
+ table.append(tbody);node.append(table);
+ if(limit<report.rows.length)node.append(el('p','Prévia: '+limit+' de '+report.rows.length+' linhas. O arquivo contém todas as linhas.'));
+ return node;
+}
+async function prepareExport(){
+ clearExport();if(!admin()||$('exportPanel').hidden)return;
+ const n=epoch,g=exportGeneration,kind=$('exportKind').value,month=$('exportMonth').value;
+ $('exportStatus').textContent='Preparando relatório...';
+ try{
+  let report;
+  if(kind==='stock'||kind==='critical'){const d=await call('stock');report=E.stock(d.products,C.classify,kind==='critical')}
+  else if(kind==='history'){const [d,s]=await Promise.all([call('history',{month}),call('stock')]);report=E.history(H.filter(H.prepare(d.moves,s.products,month)),month)}
+  else if(kind==='filtered'){
+   if(!historyMonth||historyMonth!==$('month').value)throw Error('Consulte o histórico e aplique os filtros antes de exportar.');
+   const rows=H.filter(historyRows,{search:$('historySearch').value,type:$('historyType').value,actor:$('historyActor').value,from:$('historyFrom').value,to:$('historyTo').value,sort:$('historySort').value});
+   report=E.history(rows,historyMonth);report.notes.push('Resultados dos filtros aplicados na última consulta de histórico.');
+  }else if(kind==='shopping'){
+   const selection=S.selected(shoppingRows,shoppingSelection);
+   if(!selection.list.length)throw Error('Selecione os produtos na lista de compras antes de exportar.');
+   report=E.shopping(selection);
+  }else if(kind==='reimbursements'){const d=await call('ownReimbursements');report=E.reimbursements(d.items)}
+  else if(kind==='finance'){const d=await call('reports',{month});report=E.finance(D.combine(d,month),month)}
+  else throw Error('Relatório desconhecido.');
+  if(n!==epoch||g!==exportGeneration||!admin()||$('exportPanel').hidden)return;
+  exportReport=E.validate(report);$('exportPreview').append(reportNode(report,100));$('exportBody').hidden=false;$('exportStatus').textContent=report.rows.length+' linha(s). Arquivo pronto para exportar.';
+ }catch(e){if(n===epoch&&g===exportGeneration&&admin())$('exportStatus').textContent='Não foi possível preparar: '+e.message}
+}
+$('exportMonth').value=$('month').value;$('exportMonth').max=$('month').value;
+$('exportMonth').onchange=clearExport;$('exportKind').onchange=clearExport;
+$('navExport').onclick=()=>{if(admin())openPanel('exportPanel')};
+$('exportPrepare').onclick=task(prepareExport);
+$('exportXlsx').onclick=()=>{if(!admin()||!exportReport||$('exportPanel').hidden)return;try{
+ const bytes=E.workbook(exportReport),url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),a=el('a');a.href=url;a.download='estoque-'+$('exportKind').value+'-'+new Date().toISOString().slice(0,10)+'.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+}catch(e){$('exportStatus').textContent=e.message}};
+function clearPrint(){$('exportPrint').replaceChildren();$('exportPrint').hidden=true}
+window.addEventListener('afterprint',clearPrint);
+$('exportPdf').onclick=()=>{if(!admin()||!exportReport||$('exportPanel').hidden)return;clearPrint();$('exportPrint').append(reportNode(exportReport));$('exportPrint').hidden=false;try{window.print()}finally{clearPrint()}};
+async function login(r){reset();token=r.credential;const n=epoch;try{const d=await call('identity');if(n!==epoch)return;profile=d.profile;verifiedEmail=d.email||null;$('logout').hidden=false;$('profile').textContent=profile?.username||'Conta não vinculada';if(!profile){status('Conta não vinculada. Identificador verificado: '+d.subject+' — informe somente ao administrador.');return}writable=d.operations==='enabled';if((!writable&&d.operations!=='read-only')||!profile.active){status('Conta consultada. Operações ainda bloqueadas ou perfil não autorizado.');return}try{const raw=sessionStorage.getItem(key());pending=raw?JSON.parse(raw):null}catch{pending=null}renderPending();$('locked').hidden=true;$('workspace').hidden=false;$('newProduct').hidden=!writable||!admin();$('openEntry').hidden=!writable||!(admin()||can('compras'));$('scanStart').hidden=!writable;$('scanStop').hidden=!writable;$('scanAdd').hidden=!writable;$('scanCode').disabled=!writable;$('navExport').hidden=!admin();$('navShopping').hidden=!admin();$('navFinance').hidden=!admin();$('navBackup').hidden=!admin();$('navUsers').hidden=!writable||!admin();$('navStock').hidden=!can('estoque');$('history').hidden=!can('historico');$('movementNotices').hidden=!can('historico');$('reports').hidden=!can('relatorios');$('reimbursements').hidden=!(admin()||profile.reimbursable);$('navHistory').hidden=$('history').hidden&&$('reports').hidden&&$('reimbursements').hidden;openPanel(can('estoque')?'stockPanel':'historyPanel');status(writable?'Identidade e acesso confirmados.':'Validação — somente leitura. Entradas e retiradas bloqueadas.');await refresh()}catch(e){status(e.message)}}
 // Presentation preference only; no account or inventory data is stored here.
 const themeButton=$('themeToggle');
 if(themeButton){
