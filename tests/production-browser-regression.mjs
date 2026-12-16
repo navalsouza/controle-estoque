@@ -66,6 +66,10 @@ async function scenario({width,height,role,operations}){
   await page.locator('#filter').selectOption('faltando');
   assert.equal(await page.locator('#catalog .item').count(),1);
   await page.locator('#filter').selectOption('todos');
+  await checkVisible(page,'stockAlert');assert.match(await page.locator('#stockAlertText').innerText(),/2 produto/);
+  await page.locator('#stockAlertFilter').click();
+  assert.equal(await page.locator('#catalog .item').count(),2);
+  await page.locator('#filter').selectOption('todos');
   if(role==='admin'&&operations==='enabled'){
    await checkVisible(page,'navBackup');await checkVisible(page,'navUsers');
    await page.locator('#navFinance').click();await checkVisible(page,'financeBody');await checkWidth(page);
@@ -111,7 +115,7 @@ async function scenario({width,height,role,operations}){
    await page.locator('#navBackup').click();await checkVisible(page,'backupPanel');await checkWidth(page);
    assert.equal(await page.locator('#navBackup').getAttribute('aria-current'),'page');
   }else{
-   await checkHidden(page,'navBackup');await checkHidden(page,'navUsers');await checkHidden(page,'navFinance');await checkHidden(page,'navShopping');await checkHidden(page,'shoppingBody');await checkHidden(page,'financeBody');assert.equal(actions.includes('reports'),false);await checkHidden(page,'newProduct');await checkHidden(page,'openEntry');
+   await checkHidden(page,'navBackup');await checkHidden(page,'navUsers');await checkHidden(page,'navFinance');await checkHidden(page,'navShopping');await checkHidden(page,'stockAlertShopping');await checkHidden(page,'shoppingBody');await checkHidden(page,'financeBody');assert.equal(actions.includes('reports'),false);await checkHidden(page,'newProduct');await checkHidden(page,'openEntry');
    assert.equal(await page.locator('#catalog .item').getByText('Valor:',{exact:false}).count(),0);
    if(operations!=='enabled')assert.equal(await page.getByRole('button',{name:'Adicionar retirada'}).count(),0);
   }
