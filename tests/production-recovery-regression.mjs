@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {restore} from '../server/restore-recovery.mjs';
+import {exportRecovery} from '../server/recovery-d1-export.mjs';
 const raw={
  Produtos:[['ID','Produto','Unidade','EstoqueMinimo','Ativo','CriadoEm','AtualizadoEm','EstoqueIdeal','Categoria','CodigoBarras'],['p1','Produto teste','un',1,true,45000,45000,10,'Teste','']],
  Lotes:[['ID','ProdutoID','QuantidadeInicial','QuantidadeAtual','PrecoUnitario','CriadoEm','Usuario'],['l1','p1',5,5,2,45000,'Teste']],
@@ -25,6 +26,31 @@ try{
   assert.throws(()=>db.exec("DELETE FROM stock_users"));assert.throws(()=>db.exec("DELETE FROM stock_photo_events"));
   assert.throws(()=>db.exec("UPDATE stock_environment SET environment='production'"));
  }finally{db.close()}
+ const sqlFile=join(dir,'recovery.sql');
+ const exported=exportRecovery(envelope,sqlFile);assert.equal(exported.hash,envelope.hash);
+ const sql=readFileSync(sqlFile,'utf8');
+ const target=new DatabaseSync(':memory:');
+ try{
+  target.exec(sql);
+  const row=target.prepare('SELECT revision,payload FROM stock_state').get();
+  assert.deepEqual(JSON.parse(row.payload),state);assert.equal(row.revision,1);
+  const accounts=target.prepare('SELECT subject,username,role,active,reimbursable,permissions,revision FROM stock_users ORDER BY subject').all().map(u=>({...u,permissions:JSON.parse(u.permissions)}));
+  assert.deepEqual(accounts,backup.users);
+  const photos=target.prepare('SELECT id,product_id AS productId,version,jpeg,actor,date FROM stock_photo_events ORDER BY seq').all().map(p=>({...p}));
+  assert.deepEqual(photos,backup.photos.events);
+  assert.equal(target.prepare('SELECT environment FROM stock_environment').get().environment,'recovery');
+  assert.throws(()=>target.exec(sql));
+  assert.throws(()=>target.exec("UPDATE stock_environment SET environment='production'"));
+  assert.equal(target.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+ }finally{target.close()}
+ const protectedDb=new DatabaseSync(':memory:');
+ try{
+  protectedDb.exec("CREATE TABLE stock_environment(id INTEGER PRIMARY KEY,environment TEXT); INSERT INTO stock_environment VALUES(1,'production');");
+  assert.throws(()=>protectedDb.exec(sql));
+  assert.equal(protectedDb.prepare('SELECT environment FROM stock_environment').get().environment,'production');
+  assert.equal(protectedDb.prepare("SELECT COUNT(*) AS n FROM sqlite_schema WHERE name='stock_state'").get().n,0);
+ }finally{protectedDb.close()}
+ assert.throws(()=>exportRecovery(envelope,sqlFile));
  const before=readFileSync(file);assert.throws(()=>restore(envelope,file));assert.deepEqual(readFileSync(file),before);
  assert.throws(()=>restore({...envelope,hash:'wrong'},bad));assert.equal(existsSync(bad),false);
  const invalid=structuredClone(backup);invalid.photos.events[0].productId='missing';assert.throws(()=>restore(wrap(invalid),bad));assert.equal(existsSync(bad),false);
