@@ -472,6 +472,8 @@ root.EstoqueRecoveryFormat={validate};
 
 const ORIGIN='https://controle-estoque-2u3.pages.dev';
 const CLIENT='813189699634-20sv95g6mqmlhtf5ahv2pplunvql7svg.apps.googleusercontent.com';
+const CENTRAL_ORIGIN='https://central-financeira-5oc.pages.dev';
+const CENTRAL_CLIENT='813189699634-3q83oirrh1743qptn2i2ij9q9ud10r17.apps.googleusercontent.com';
 const MAX=1800000;
 const readOnly=env=>env.ENABLE_PRODUCTION_READONLY==='true'&&env.ENABLE_PRODUCTION_SETUP==='true'&&env.ENABLE_PRODUCTION_IMPORT==='false'&&env.ENABLE_STOCK_API==='false';
 const mode=env=>env.ENABLE_STOCK_API==='true'?'enabled':readOnly(env)?'read-only':'disabled';
@@ -523,8 +525,32 @@ async function scheduledBackup(env,scheduledTime){
  check(saved&&saved.size===size&&(await saved.text())===payload,'Backup não confirmado após leitura.');
  return {status:written?'saved':'unchanged',revision:s.revision,bytes:size};
 }
-function createProduction({verifyToken,today=day}={}){
- let identity;
+// A separate route and OAuth audience; Central credentials never enter stock operations.
+async function centralRead(req,env,verify){
+ const allowed=req.headers.get('Origin')===CENTRAL_ORIGIN?CENTRAL_ORIGIN:undefined;
+ if(!allowed)return json(403,{error:'Origem não autorizada.'});
+ if(env.ENABLE_PRODUCTION_CENTRAL_READ!=='true'||mode(env)==='disabled')return json(503,{error:'Integração Central desativada.'},allowed);
+ if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':allowed,'Access-Control-Allow-Methods':'GET','Access-Control-Allow-Headers':'Authorization','Vary':'Origin','Cache-Control':'no-store'}});
+ if(req.method!=='GET')return json(405,{error:'Somente leitura.'},allowed);
+ const token=req.headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_.-]{1,8192})$/)?.[1];
+ if(!token)return json(401,{error:'Autenticação necessária.'},allowed);
+ let principal;try{principal=await verify(token);check(/^[A-Za-z0-9_-]{1,80}$/.test(principal.subject)&&typeof principal.email==='string'&&principal.email.length<=254&&principal.email.includes('@'),'Identidade inválida.')}catch{return json(401,{error:'Sessão inválida.'},allowed)}
+ try{
+  const db=await productionDB(env);
+  const row=await db.prepare('SELECT subject,username,role,active,reimbursable,permissions,revision FROM stock_users WHERE subject=?').bind(principal.subject).first();
+  if(row?.role!=='admin'||row.active!==1)return json(403,{error:'Acesso administrativo necessário.'},allowed);
+  const stock=await db.prepare('SELECT revision,payload FROM stock_state WHERE id=1').first();
+  check(stock&&Number.isSafeInteger(stock.revision)&&stock.revision>=0&&typeof stock.payload==='string'&&new TextEncoder().encode(stock.payload).length<=MAX,'Estoque indisponível.');
+  const state=JSON.parse(stock.payload);globalThis.EstoqueFIFO.replay(state);
+  const backup={format:'estoque-producao-estoque-v1',revision:stock.revision,state};
+  const digest=await hash(JSON.stringify(backup));
+  const live=await db.prepare('SELECT subject,username,role,active,reimbursable,permissions,revision FROM stock_users WHERE subject=?').bind(principal.subject).first();
+  if(live?.role!=='admin'||live.active!==1||live.revision!==row.revision)return json(403,{error:'Perfil alterado; entre novamente.'},allowed);
+  return json(200,{format:'estoque-central-read-v1',email:principal.email,checkedAt:new Date().toISOString(),envelope:{format:'estoque-producao-envelope-v1',hash:digest,backup}},allowed);
+ }catch{return json(503,{error:'Fonte de estoque indisponível.'},allowed)}
+}
+function createProduction({verifyToken,verifyCentralToken,today=day}={}){
+ let identity,centralIdentity;
  return {async scheduled(controller,env){
   try{const result=await scheduledBackup(env,controller.scheduledTime);console.log('stock-auto-backup',JSON.stringify(result));}
   catch{console.error('stock-auto-backup failed');throw Error('Falha no backup automático de produção.');}
@@ -533,6 +559,7 @@ function createProduction({verifyToken,today=day}={}){
   if(req.method==='GET'&&(path==='/'||path==='/health')){
    try{const db=await productionDB(env);await db.prepare('SELECT id FROM stock_state LIMIT 1').first();await db.prepare('SELECT subject FROM stock_users LIMIT 1').first();await db.prepare('SELECT seq FROM stock_photo_events LIMIT 1').first();return json(200,{status:'ok',mode:'production',database:'connected',operations:mode(env)})}catch{return json(503,{status:'unavailable',mode:'production',operations:'disabled'})}
   }
+  if(path==='/api/central/stock')return centralRead(req,env,token=>{centralIdentity??=globalThis.EstoqueGoogleIdentity.create({clientId:CENTRAL_CLIENT});return (verifyCentralToken||centralIdentity.verify)(token)});
   if(path!=='/api/stock')return json(404,{error:'Rota inexistente.'});
   if(!allowed)return json(403,{error:'Origem não autorizada.'});
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':allowed,'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'Authorization, Content-Type','Vary':'Origin','Cache-Control':'no-store'}});
