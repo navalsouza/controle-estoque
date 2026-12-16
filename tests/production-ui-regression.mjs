@@ -6,7 +6,7 @@ const js=readFileSync(new URL('../production/stock.js',import.meta.url),'utf8');
 const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]);
 assert.equal(new Set(ids).size,ids.length,'IDs duplicados');
 for(const [,id] of js.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.includes(id),'Controle ausente: '+id);
-for(const id of ['workspace','navBackup','navShopping','shoppingPanel','shoppingBody','navFinance','financePanel','financeBody','navUsers','newProduct','openEntry','editor','entryPanel','cartPanel','usersPanel','backupPanel','settlePanel','photoPanel','logout']){
+for(const id of ['workspace','navBackup','navShopping','shoppingPanel','shoppingBody','historyBody','navFinance','financePanel','financeBody','navUsers','newProduct','openEntry','editor','entryPanel','cartPanel','usersPanel','backupPanel','settlePanel','photoPanel','logout']){
  const tag=html.match(new RegExp('<[^>]+\\bid="'+id+'"[^>]*>'))?.[0];
  assert.match(tag||'',/\bhidden\b/,'Controle sensível visível antes do login: '+id);
 }
@@ -15,7 +15,7 @@ assert.match(html,/\[hidden\]\{display:none!important\}/);
 assert.match(html,/grid-template-columns:218px minmax\(0,1fr\)/);
 assert.match(html,/@media\(max-width:800px\)/);
 assert.match(html,/data-theme="dark"/);
-assert.match(html,/stock\.js\?v=11/);
+assert.match(html,/stock\.js\?v=12/);
 assert.match(js,/estoque\.production\.theme\.v1/);
 assert.match(js,/Authorization:'Bearer '\+credential/);
 assert.match(js,/\$\('navBackup'\)\.hidden=!admin\(\)/);
@@ -23,4 +23,4 @@ assert.match(js,/\$\('navUsers'\)\.hidden=!writable\|\|!admin\(\)/);
 assert.match(js,/if\(admin\(\)&&typeof p\.cost==='number'\)/);
 assert.match(js,/\$\('navFinance'\)\.hidden=!admin\(\)/);
 assert.match(js,/\$\('navShopping'\)\.hidden=!admin\(\)/);
-console.log('Contrato visual V11: controles existentes, estados iniciais, scripts, responsividade e regras de exibição preservados.');
+console.log('Contrato visual V12: controles existentes, estados iniciais, scripts, responsividade e regras de exibição preservados.');

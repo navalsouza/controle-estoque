@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import '../production/history.js';
+const H=globalThis.EstoqueHistory;
+const products=[{id:'a',name:'Açaí',unit:'kg',category:'Polpas'}];
+const moves=[{date:'2026-09-01',type:'ENTRADA',productId:'a',actor:'admin',quantity:2000,cost:2500},{date:'2026-09-02',type:'SAIDA',productId:'a',actor:'evelyn',quantity:500,cost:625},{date:'2026-09-02',type:'AJUSTE',productId:'old-id',actor:'admin',quantity:0,cost:0}];
+const rows=H.prepare(moves,products,'2026-09');
+assert.equal(rows[2].name,'old-id');assert.equal(rows[2].unit,'');
+assert.deepEqual(H.filter(rows,{search:'acai'}).map(x=>x.index),[1,0]);
+assert.equal(H.filter(rows,{search:'polpas',actor:'evelyn',type:'SAIDA'}).length,1);
+assert.deepEqual(H.filter(rows,{from:'2026-09-02',to:'2026-09-02',sort:'old'}).map(x=>x.index),[1,2]);
+assert.deepEqual(H.summary(rows),{count:3,entries:1,exits:1,purchases:2500,consumption:625,other:1});
+assert.deepEqual(H.summary([]),{count:0,entries:0,exits:0,purchases:0,consumption:0,other:0});
+assert.equal(H.page(rows,5,2).current,2);assert.equal(H.page(rows,2,2).items.length,1);assert.equal(H.page([],0).pages,1);
+assert.throws(()=>H.filter(rows,{from:'2026-09-03',to:'2026-09-01'}));
+assert.throws(()=>H.prepare(moves,products,'2026-10'));
+assert.throws(()=>H.prepare([{...moves[0],cost:NaN}],products,'2026-09'));
+assert.equal(moves[0].quantity,2000);
+console.log('Histórico: pesquisa sem acentos, datas, responsável, tipo, registros antigos, paginação e totais aprovados.');
