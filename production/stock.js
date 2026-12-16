@@ -15,7 +15,7 @@ async function call(action,input={}){
  if(res.status===401){reset();throw Error('Sessão expirada. Entre novamente.')}
  if(!res.ok)throw Error((data.error||'Operação indisponível')+' (HTTP '+res.status+')');return data;
 }
-function reset(){resetPreferences();$('search').value='';$('filter').value='todos';clearExport();$('navExport').hidden=true;resetNotices();clearHistory();$('stockAlert').hidden=true;$('stockAlertText').textContent='';$('stockAlertShopping').hidden=true;clearShopping();$('navShopping').hidden=true;clearFinance();$('navFinance').hidden=true;writable=false;stopDrive();verifiedEmail=null;stopScan();$('scanCode').value='';$('scanStatus').textContent='';epoch++;token=null;profile=null;products=[];revision=null;photos=new Map();cart=new Map();pending=null;editing=null;editorRevision=null;busy=false;staff=[];settleItems=[];$('userSelect').replaceChildren();$('settleSelect').replaceChildren();$('settlePanel').hidden=true;$('userSubject').value='';$('userName').value='';$('workspace').hidden=true;$('logout').hidden=true;$('locked').hidden=false;$('profile').textContent='';$('catalog').replaceChildren();$('cart').replaceChildren();$('query').textContent='';$('backupStatus').textContent='';$('retentionStatus').textContent='';$('retentionResult').replaceChildren();$('retentionResult').hidden=true;$('editor').hidden=true;$('entryPanel').hidden=true;$('photoFile').value='';$('photoCamera').value='';$('verifyFile').value='';renderPending()}
+function reset(){resetPush();resetPreferences();$('search').value='';$('filter').value='todos';clearExport();$('navExport').hidden=true;resetNotices();clearHistory();$('stockAlert').hidden=true;$('stockAlertText').textContent='';$('stockAlertShopping').hidden=true;clearShopping();$('navShopping').hidden=true;clearFinance();$('navFinance').hidden=true;writable=false;stopDrive();verifiedEmail=null;stopScan();$('scanCode').value='';$('scanStatus').textContent='';epoch++;token=null;profile=null;products=[];revision=null;photos=new Map();cart=new Map();pending=null;editing=null;editorRevision=null;busy=false;staff=[];settleItems=[];$('userSelect').replaceChildren();$('settleSelect').replaceChildren();$('settlePanel').hidden=true;$('userSubject').value='';$('userName').value='';$('workspace').hidden=true;$('logout').hidden=true;$('locked').hidden=false;$('profile').textContent='';$('catalog').replaceChildren();$('cart').replaceChildren();$('query').textContent='';$('backupStatus').textContent='';$('retentionStatus').textContent='';$('retentionResult').replaceChildren();$('retentionResult').hidden=true;$('editor').hidden=true;$('entryPanel').hidden=true;$('photoFile').value='';$('photoCamera').value='';$('verifyFile').value='';renderPending()}
 const pendingPanel=el('div',undefined,'note');pendingPanel.hidden=true;const pendingText=el('p'),retry=el('button','Repetir mesma solicitação'),discard=el('button','Descartar após conferir','secondary');pendingPanel.append(pendingText,retry,discard);$('status').after(pendingPanel);
 function renderPending(){pendingPanel.hidden=!pending||!profile;pendingText.textContent=pending?'Existe uma operação sem confirmação ('+pending.action+'). Consulte o saldo/histórico antes de repetir ou descartar. Nenhuma nova gravação será iniciada.':'';retry.disabled=busy;discard.disabled=busy}
 function task(fn){return async()=>{if(busy)return;const n=epoch;busy=true;renderPending();try{await fn()}catch(e){if(n===epoch||!token)status(e.message)}finally{if(n===epoch){busy=false;renderPending()}}}}
@@ -149,7 +149,7 @@ $('driveAuto').onchange=()=>{if(driveTimer!==null)clearInterval(driveTimer);driv
  driveStatus('Backup automático ativo nesta página. Primeira cópia deve existir para ambos os tipos.');
  driveTimer=setInterval(async()=>{if(busy||pending||document.hidden)return;if(!drive?.connected()){stopDrive();driveStatus('Autorização expirada. Reconecte o Drive.');return}await task(async()=>{try{await sendDrive(false)}catch(e){if(driveTimer!==null)clearInterval(driveTimer);driveTimer=null;$('driveAuto').checked=false;driveStatus('Automático pausado: '+e.message)}})()},300000)};
 window.addEventListener('pagehide',stopDrive);
-$('search').oninput=render;$('filter').onchange=render;$('refresh').onclick=task(async()=>{await refresh();if(admin()&&!$('financePanel').hidden)await loadFinance();if(admin()&&!$('shoppingPanel').hidden)await loadShopping()});$('navStock').onclick=()=>openPanel('stockPanel');$('navHistory').onclick=()=>openPanel('historyPanel');$('navBackup').onclick=()=>openPanel('backupPanel');$('logout').onclick=()=>{reset();status('Sessão encerrada.')};
+$('search').oninput=render;$('filter').onchange=render;$('refresh').onclick=task(async()=>{await refresh();if(admin()&&!$('financePanel').hidden)await loadFinance();if(admin()&&!$('shoppingPanel').hidden)await loadShopping()});$('navStock').onclick=()=>openPanel('stockPanel');$('navHistory').onclick=()=>openPanel('historyPanel');$('navBackup').onclick=()=>openPanel('backupPanel');$('logout').onclick=()=>void endSession();
 $('month').value=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit'}).format(new Date());
 // Financial dashboard only uses existing authenticated read endpoints.
 const D=globalThis.EstoqueDashboard;
@@ -389,11 +389,87 @@ function deviceDark(){let saved=null;try{saved=local()?.getItem(themeKey)}catch{
 function applyPreferences(){document.documentElement.dataset.density=prefs.density;applyTheme(prefs.theme==='device'?deviceDark():prefs.theme==='dark')}
 function prefAccess(){return {admin:!!admin(),stock:!!can('estoque'),history:!$('navHistory').hidden}}
 function renderPreferences(){
+ $('pushPanel').hidden=!admin();
  const access=prefAccess();$('prefTheme').value=prefs.theme;$('prefDensity').value=prefs.density;
  for(const option of $('prefStart').options)option.disabled=option.value==='stock'?!access.stock:option.value==='history'?!access.history:!access.admin;
  $('prefStart').value=P.allowedStart(prefs.start,access)||'';
  $('prefHistoryLabel').hidden=!can('historico');$('prefShoppingLabel').hidden=!admin();$('prefMonitorLabel').hidden=!can('historico');
  $('prefHistory').value=can('historico')?prefs.historyOrder:'new';$('prefShopping').value=admin()?prefs.shoppingPriority:'todos';$('prefMonitor').checked=!!can('historico')&&prefs.monitor;
+}
+const Push=globalThis.EstoquePushClient;
+let pushConfig=null,pushManager=null,pushBusy=false,logoutRunning=false;
+function resetPush(){
+ pushConfig=null;pushManager=null;pushBusy=false;$('pushPanel').hidden=true;$('pushRegistration').hidden=true;$('pushDisableLocal').hidden=true;$('pushEnable').disabled=true;$('pushLabel').value='';$('pushStatus').textContent='';$('pushDevices').replaceChildren();$('pushLoad').disabled=false;
+}
+async function browserPushManager(){
+ if(!window.isSecureContext||!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))return null;
+ const registration=await navigator.serviceWorker.getRegistration('/production/stock');
+ return registration?.active?registration.pushManager:null;
+}
+function pushCurrent(n){return epoch===n&&!!admin()&&!logoutRunning}
+function setPushBusy(value){pushBusy=value;$('pushLoad').disabled=value;$('pushEnable').disabled=value||!pushManager||!Push.validConfig(pushConfig);$('pushDisableLocal').disabled=value;for(const button of $('pushDevices').querySelectorAll('button'))button.disabled=value}
+async function showPushDevices(n){
+ const result=await call('pushDevices');if(!pushCurrent(n))return;
+ if(!Array.isArray(result.devices)||result.devices.length>5)throw Error('Lista de dispositivos inválida.');
+ const subscription=pushManager?await pushManager.getSubscription():null,localId=subscription?await Push.deviceId(subscription.endpoint):null;if(!pushCurrent(n))return;
+ $('pushDisableLocal').hidden=!localId;
+ const target=$('pushDevices');target.replaceChildren();
+ if(!result.devices.length)target.append(el('p','Nenhum dispositivo cadastrado.'));
+ for(const device of result.devices){
+  if(!/^[a-f0-9]{64}$/.test(device.id)||typeof device.label!=='string'||!Number.isSafeInteger(device.expiresAt))throw Error('Cadastro de dispositivo inválido.');
+  const card=el('article'),info=el('div'),button=el('button','Revogar','secondary');
+  info.append(el('strong',device.label+(device.id===localId?' · Este dispositivo':'')),el('small',(device.expiresAt<=Date.now()?'Expirado em ':'Válido até ')+new Date(device.expiresAt).toLocaleDateString('pt-BR')));
+  button.onclick=()=>{if(!pushCurrent(n)||pushBusy)return;void pushAction(async()=>{const result=await Push.revoke({manager:pushManager,call,id:device.id,isCurrent:()=>pushCurrent(n)});if(!pushCurrent(n))return;await showPushDevices(n);if(pushCurrent(n))$('pushStatus').textContent=result.local?'Dispositivo revogado.':'Revogado no servidor; não foi possível remover a inscrição local.'})};
+  card.append(info,button);target.append(card);
+ }
+}
+async function pushAction(fn){
+ if(!admin()||pushBusy||logoutRunning||$('preferencesPanel').hidden)return;
+ const n=epoch;setPushBusy(true);try{await fn(n)}catch(e){if(pushCurrent(n))$('pushStatus').textContent=e.message||'Operação não confirmada.'}finally{if(pushCurrent(n))setPushBusy(false)}
+}
+$('pushLoad').onclick=()=>void pushAction(async n=>{
+ $('pushStatus').textContent='Consultando configuração...';$('pushDevices').replaceChildren();$('pushRegistration').hidden=true;pushConfig=null;
+ const manager=await browserPushManager();if(!pushCurrent(n))return;pushManager=manager;
+ const sub=manager?await manager.getSubscription():null;if(!pushCurrent(n))return;$('pushDisableLocal').hidden=!sub;
+ const config=await call('pushConfig');if(!pushCurrent(n))return;pushConfig=config;
+ if(!Push.validConfig(config)){try{await showPushDevices(n)}catch{}if(pushCurrent(n))$('pushStatus').textContent='Cadastro de notificações ainda desabilitado no servidor.';return}
+ $('pushRegistration').hidden=false;await showPushDevices(n);if(!pushCurrent(n))return;
+ $('pushStatus').textContent=!manager?'Navegador sem suporte ou aplicativo ainda inicializando. Tente consultar novamente.':config.deliveryEnabled?'Cadastro disponível.':'Cadastro disponível; envio de notificações ainda desativado.';
+});
+$('pushEnable').onclick=()=>{
+ if(!admin()||pushBusy||logoutRunning||!pushManager||!Push.validConfig(pushConfig)||$('preferencesPanel').hidden)return;
+ const label=$('pushLabel').value.trim();if(!label||label.length>60){$('pushStatus').textContent='Informe o nome deste dispositivo.';return}
+ // Permission prompt must originate from the explicit click, not from opening settings.
+ void pushAction(async n=>{
+  const permission=Notification.permission==='granted'?'granted':await Notification.requestPermission();
+  if(!pushCurrent(n))return;
+  const result=await Push.register({manager:pushManager,permission,config:pushConfig,label,call,isCurrent:()=>pushCurrent(n)});
+  if(!pushCurrent(n))return;await showPushDevices(n);if(pushCurrent(n))$('pushStatus').textContent=result.deliveryEnabled?'Dispositivo autorizado.':'Dispositivo cadastrado; envio ainda desativado.';
+ });
+};
+$('pushDisableLocal').onclick=()=>void pushAction(async n=>{
+ const sub=pushManager?await pushManager.getSubscription():null;if(!pushCurrent(n))return;
+ if(!sub){$('pushDisableLocal').hidden=true;$('pushStatus').textContent='Sem inscrição neste dispositivo.';return}
+ const id=await Push.deviceId(sub.endpoint);if(!pushCurrent(n))return;
+ const result=await Push.revoke({manager:pushManager,call,id,isCurrent:()=>pushCurrent(n)});if(!pushCurrent(n))return;
+ $('pushDisableLocal').hidden=result.local;$('pushStatus').textContent=result.local?'Dispositivo desativado.':'Revogado no servidor; não foi possível remover a inscrição local.';
+ try{await showPushDevices(n)}catch{}
+});
+async function endSession(){
+ if(logoutRunning)return;
+ const credential=token,wasAdmin=!!admin();
+ logoutRunning=true;reset();$('google').hidden=true;status('Sessão encerrada.');
+ try{
+  const manager=await browserPushManager();
+  const revoke=async(action,input)=>{
+   if(!credential||action!=='pushRevoke')throw Error('Sessão indisponível.');
+   const res=await fetch(api,{method:'POST',headers:{Authorization:'Bearer '+credential,'Content-Type':'application/json'},body:JSON.stringify({action,input}),credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
+   if(!res.ok)throw Error('Revogação não confirmada.');return res.json();
+  };
+  const result=await Push.logout({manager,call:revoke,isCurrent:()=>logoutRunning,admin:wasAdmin});
+  if(!result.server||!result.local)status('Sessão encerrada. Não foi possível confirmar a revogação completa das notificações deste dispositivo. Confira nas configurações ou revogue em outro dispositivo autorizado.');
+ }catch{status('Sessão encerrada. Não foi possível conferir a inscrição de notificações deste dispositivo.')}
+ finally{logoutRunning=false;$('google').hidden=false}
 }
 function resetPreferences(){prefKey=null;prefs={...P.defaults};$('navPreferences').hidden=true;$('prefStatus').textContent='';$('prefTheme').value='device';$('prefDensity').value='normal';$('prefStart').value='stock';$('prefHistory').value='new';$('prefShopping').value='todos';$('prefMonitor').checked=false;applyPreferences()}
 function updateMonitor(){const enabled=!!can('historico')&&prefs.monitor;if($('noticeAuto').checked!==enabled){$('noticeAuto').checked=enabled;$('noticeAuto').onchange()}}
@@ -403,7 +479,7 @@ $('prefSave').onclick=()=>{if(!profile?.active||$('preferencesPanel').hidden)ret
  applyPreferences();updateMonitor();$('prefStatus').textContent=P.write(local(),prefKey,prefs)?'Preferências salvas neste dispositivo.':'Preferências aplicadas à sessão; armazenamento local indisponível.';renderPreferences()
 };
 $('prefReset').onclick=()=>{if(!profile?.active||$('preferencesPanel').hidden)return;prefs={...P.defaults};const ok=P.remove(local(),prefKey);applyPreferences();updateMonitor();renderPreferences();$('prefStatus').textContent=ok?'Preferências restauradas.':'Padrões aplicados à sessão; não foi possível remover o armazenamento local.'};
-async function login(r){reset();token=r.credential;const n=epoch;try{const d=await call('identity');if(n!==epoch)return;profile=d.profile;verifiedEmail=d.email||null;$('logout').hidden=false;$('profile').textContent=profile?.username||'Conta não vinculada';if(!profile){status('Conta não vinculada. Identificador verificado: '+d.subject+' — informe somente ao administrador.');return}writable=d.operations==='enabled';if((!writable&&d.operations!=='read-only')||!profile.active){status('Conta consultada. Operações ainda bloqueadas ou perfil não autorizado.');return}try{const raw=sessionStorage.getItem(key());pending=raw?JSON.parse(raw):null}catch{pending=null}renderPending();$('locked').hidden=true;$('workspace').hidden=false;$('newProduct').hidden=!writable||!admin();$('openEntry').hidden=!writable||!(admin()||can('compras'));$('scanStart').hidden=!writable;$('scanStop').hidden=!writable;$('scanAdd').hidden=!writable;$('scanCode').disabled=!writable;$('navExport').hidden=!admin();$('navShopping').hidden=!admin();$('navFinance').hidden=!admin();$('navBackup').hidden=!admin();$('navUsers').hidden=!writable||!admin();$('navStock').hidden=!can('estoque');$('history').hidden=!can('historico');$('movementNotices').hidden=!can('historico');$('reports').hidden=!can('relatorios');$('reimbursements').hidden=!(admin()||profile.reimbursable);$('navHistory').hidden=$('history').hidden&&$('reports').hidden&&$('reimbursements').hidden;const k=await P.accountKey(profile.subject);if(n!==epoch)return;prefKey=k;prefs=P.read(local(),prefKey);applyPreferences();$('navPreferences').hidden=false;
+async function login(r){if(logoutRunning||profile?.active)return;reset();token=r.credential;const n=epoch;try{const d=await call('identity');if(n!==epoch)return;profile=d.profile;verifiedEmail=d.email||null;$('logout').hidden=false;$('profile').textContent=profile?.username||'Conta não vinculada';if(!profile){status('Conta não vinculada. Identificador verificado: '+d.subject+' — informe somente ao administrador.');return}writable=d.operations==='enabled';if((!writable&&d.operations!=='read-only')||!profile.active){status('Conta consultada. Operações ainda bloqueadas ou perfil não autorizado.');return}try{const raw=sessionStorage.getItem(key());pending=raw?JSON.parse(raw):null}catch{pending=null}renderPending();$('locked').hidden=true;$('workspace').hidden=false;$('newProduct').hidden=!writable||!admin();$('openEntry').hidden=!writable||!(admin()||can('compras'));$('scanStart').hidden=!writable;$('scanStop').hidden=!writable;$('scanAdd').hidden=!writable;$('scanCode').disabled=!writable;$('navExport').hidden=!admin();$('navShopping').hidden=!admin();$('navFinance').hidden=!admin();$('navBackup').hidden=!admin();$('navUsers').hidden=!writable||!admin();$('navStock').hidden=!can('estoque');$('history').hidden=!can('historico');$('movementNotices').hidden=!can('historico');$('reports').hidden=!can('relatorios');$('reimbursements').hidden=!(admin()||profile.reimbursable);$('navHistory').hidden=$('history').hidden&&$('reports').hidden&&$('reimbursements').hidden;const k=await P.accountKey(profile.subject);if(n!==epoch)return;prefKey=k;prefs=P.read(local(),prefKey);applyPreferences();$('navPreferences').hidden=false;
 const start=P.allowedStart(prefs.start,prefAccess());openPanel(({stock:'stockPanel',history:'historyPanel',finance:'financePanel',shopping:'shoppingPanel'})[start]||'historyPanel');status(writable?'Identidade e acesso confirmados.':'Validação — somente leitura. Entradas e retiradas bloqueadas.');await refresh();if(n!==epoch)return;if(start==='finance')await loadFinance();else if(start==='shopping')await loadShopping();if(n===epoch)updateMonitor()}catch(e){if(n===epoch)status(e.message)}}
 // Presentation preference only; no account or inventory data is stored here.
 applyPreferences();
