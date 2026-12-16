@@ -123,4 +123,14 @@ await worker.scheduled({...clock,scheduledTime:clock.scheduledTime+3600000},auto
 await worker.scheduled({...clock,scheduledTime:clock.scheduledTime+86400000},auto);assert.equal(objects.size,2);
 await assert.rejects(()=>worker.scheduled(clock,{...auto,STOCK_BACKUPS:{...bucket,get:async()=>null}}));
 assert.equal(objects.get(key),rawBackup);assert.equal(writes,1);
-console.log('Produção: isolamento, autenticação, importação única e acesso às fotos verificados em banco simulado.');
+// Retention preview is read-only, admin-only and explicitly enabled.
+let inventoryReads=0;
+const previewBucket={list:async options=>{inventoryReads++;assert.equal(options.prefix,'production/recovery/');return {objects:[{key,size:rawBackup.length,uploaded:new Date('2026-12-15T03:00:00Z'),customMetadata:{sha256:calculated}}],truncated:false}},delete:()=>{throw Error('unexpected delete')},put:()=>{throw Error('unexpected write')}};
+const previewEnv={...live,STOCK_BACKUPS:previewBucket,ENABLE_PRODUCTION_RETENTION_PREVIEW:'true'};
+assert.equal((await call('backupRetentionPreview',{},'a',origin,live)).status,503);
+assert.equal((await call('backupRetentionPreview',{},'u',origin,previewEnv)).status,403);
+assert.equal(inventoryReads,0);
+const retention=await call('backupRetentionPreview',{},'a',origin,previewEnv);assert.equal(retention.status,200);const plan=await retention.json();assert.equal(plan.mode,'preview-only');assert.equal(plan.scanned,1);assert.equal(plan.deleted,0);assert.equal(plan.candidates,0);assert.equal(inventoryReads,1);assert.equal(writes,1);
+assert.equal((await call('backupRetentionPreview',{},'a',origin,{...readonly,STOCK_BACKUPS:previewBucket,ENABLE_PRODUCTION_RETENTION_PREVIEW:'true'})).status,200);
+assert.equal((await call('backupRetentionPreview',{},'a',origin,{...previewEnv,STOCK_BACKUPS:{list:async()=>{throw Error('failure')}}})).status,400);
+console.log('Produção: isolamento, autenticação, importação única, fotos e retenção somente leitura verificados em banco simulado.');
