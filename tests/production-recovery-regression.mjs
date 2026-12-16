@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {restore} from '../server/restore-recovery.mjs';
-import {exportRecovery} from '../server/recovery-d1-export.mjs';
+import {exportRecovery,buildRecoverySql} from '../server/recovery-d1-export.mjs';
 const raw={
  Produtos:[['ID','Produto','Unidade','EstoqueMinimo','Ativo','CriadoEm','AtualizadoEm','EstoqueIdeal','Categoria','CodigoBarras'],['p1','Produto teste','un',1,true,45000,45000,10,'Teste','']],
  Lotes:[['ID','ProdutoID','QuantidadeInicial','QuantidadeAtual','PrecoUnitario','CriadoEm','Usuario'],['l1','p1',5,5,2,45000,'Teste']],
@@ -50,6 +50,17 @@ try{
   assert.equal(protectedDb.prepare('SELECT environment FROM stock_environment').get().environment,'production');
   assert.equal(protectedDb.prepare("SELECT COUNT(*) AS n FROM sqlite_schema WHERE name='stock_state'").get().n,0);
  }finally{protectedDb.close()}
+ // Exercise transport of a large UTF-8 value independently of the recovery validator.
+ const bigSource=new DatabaseSync(':memory:'),bigTarget=new DatabaseSync(':memory:');
+ try{
+  bigSource.exec(sql);
+  const large=JSON.stringify({transportTest:"açúcar 🍓 ' ".repeat(16000)});
+  bigSource.prepare('UPDATE stock_state SET payload=? WHERE id=1').run(large);
+  const bigSql=buildRecoverySql(bigSource);
+  assert.ok(bigSql.split('\n').every(line=>Buffer.byteLength(line)<100000));
+  bigTarget.exec(bigSql);
+  assert.equal(bigTarget.prepare('SELECT payload FROM stock_state').get().payload,large);
+ }finally{bigSource.close();bigTarget.close()}
  assert.throws(()=>exportRecovery(envelope,sqlFile));
  const before=readFileSync(file);assert.throws(()=>restore(envelope,file));assert.deepEqual(readFileSync(file),before);
  assert.throws(()=>restore({...envelope,hash:'wrong'},bad));assert.equal(existsSync(bad),false);
