@@ -7,6 +7,10 @@ CREATE TABLE IF NOT EXISTS stock_push_devices (
  label TEXT NOT NULL CHECK(length(label) BETWEEN 1 AND 60),
  created_at INTEGER NOT NULL,
  expires_at INTEGER NOT NULL CHECK(expires_at>created_at),
+ cursor_count INTEGER NOT NULL DEFAULT 0 CHECK(cursor_count>=0),
+ cursor_last TEXT NOT NULL DEFAULT '',
+ cursor_generation TEXT NOT NULL DEFAULT '',
+ checked_at INTEGER NOT NULL DEFAULT 0,
  CHECK(expires_at-created_at<=2592000000)
 );
 CREATE INDEX IF NOT EXISTS stock_push_devices_owner ON stock_push_devices(subject,expires_at);
