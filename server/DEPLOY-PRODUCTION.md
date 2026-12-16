@@ -40,3 +40,16 @@ O ensaio local não substitui a recuperação e validação em D1 separado. Não
 - Cada execução lê estoque, contas e fotos num batch D1, valida e gera envelope compatível com restauração local. O objeto usa data UTC e hash SHA-256; criação condicional impede sobrescrita. A leitura posterior confere o conteúdo. Nenhuma exclusão automática. Não escrever dados de produção em logs ou no GitHub.
 - Conferir execução real em Observability (stock-auto-backup saved/unchanged), objeto privado e restauração local de um arquivo baixado. O limite de CPU de Cron no Workers Free pode impedir a execução; se falhar, desativar a variável e manter os backups existentes até decidir alternativa. Monitorar tamanho, consumo e retenção; não configurar cobrança adicional, expiração ou upgrade sem aprovação do responsável.
 - Desativação: definir a variável como false e remover o cron se desejado. Não apagar o bucket nem modificar estoque. R2 e D1 compartilham o provedor; manter também as cópias externas no Drive e as recuperações completas locais.
+
+## 8. Ensaio D1 em banco vazio e separado
+- Criar um banco novo chamado `controle-estoque-recuperacao`, sem associação a nenhum Worker. Nunca usar o banco de produção nem o de homologação. Conferir nome e ID antes de qualquer importação.
+- Baixar um envelope de recuperação completa privado (R2 ou aplicativo). Em computador confiável, com Node.js 22 atualizado e este repositório, gerar arquivo local exclusivo:
+```sh
+node server/recovery-d1-export.mjs backup.json recuperacao.sql
+```
+- O gerador usa a restauração local validada e divide os valores grandes em comandos abaixo de 100 KB. O primeiro comando cria stock_environment sem IF NOT EXISTS; falha se a estrutura já existir. O marcador recovery é incompatível com o Worker de produção. Não remover essas proteções. Não enviar o SQL ou backup ao GitHub.
+- Após aprovação dos testes e confirmação do banco vazio, usar a CLI autenticada localmente (sem compartilhar tokens):
+```sh
+npx wrangler d1 execute controle-estoque-recuperacao --remote --file=recuperacao.sql
+```
+- Conferir marcador, revisão, contagens, saldos e permissões no destino. Para validação integral, consultar os registros de destino e comparar com o envelope original, não apenas a contagem. Não associar o banco recuperado ao Worker de produção. Se houver falha parcial, não repetir sobre o mesmo banco: investigar e criar outro destino vazio. A exportação SQL testada em SQLite não comprova importação no D1 remoto.
