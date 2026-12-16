@@ -6,7 +6,23 @@ function create({verifySession,store,today,engine=root.EstoqueFIFO,includeLegacy
  check(typeof verifySession==='function'&&typeof store?.lookupUser==='function'&&typeof store?.read==='function'&&typeof store?.commit==='function'&&typeof today==='function','Configuração de servidor incompleta.');
  const policy=root.EstoqueServerPolicy.create({verifySession,lookupUser:s=>store.lookupUser(s)});
  const safeId=x=>{check(typeof x==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(x),'ID inválido.');return x};
- function listProducts(r,admin){return r.products.filter(p=>admin||p.active).map(p=>{const b=r.balances.find(x=>x.productId===p.id);return {id:p.id,name:p.name,unit:p.unit,category:p.category,barcode:p.barcode,active:p.active,min:p.min,ideal:p.ideal,quantity:b?.quantity||0,imageKey:p.imageKey||'',...(admin?{cost:b?.cost||0}:{})}})}
+ // Only positive, explicit entry prices; legacy rows are not assumed to be fully validated.
+ function latestPrices(state,r){
+  const products=new Map(r.products.map(p=>[p.id,p])),prices=new Map();
+  const add=(id,unitCents,serial,source)=>{
+   if(!products.has(id)||!Number.isSafeInteger(unitCents)||unitCents<=0||!Number.isFinite(serial)||serial<=0||serial>=100000)return;
+   const old=prices.get(id);if(!old||serial>=old.serial)prices.set(id,{unitCents,serial,source});
+  };
+  for(const row of state.archive.raw.Movimentacoes.slice(1)){
+   const id=String(row[3]??'').trim(),p=products.get(id),raw=row[7],date=row[1];
+   if(!row[0]||row[2]!=='ENTRADA'||!p||String(row[5]??'').trim()!==p.unit||typeof row[6]!=='number'||!Number.isFinite(row[6])||row[6]<=0||typeof raw!=='number'||!Number.isFinite(raw)||typeof date!=='number')continue;
+   const cents=Math.round(raw*100);if(Math.abs(raw*100-cents)>0.00001)continue;
+   add(id,cents,date,'legacy');
+  }
+  for(const e of state.events)if(e.type==='entry')add(e.productId,e.unitCents,Date.parse(e.date+'T00:00:00Z')/86400000+25569,'current');
+  return new Map([...prices].map(([id,p])=>[id,{unitCents:p.unitCents,date:new Date((Math.floor(p.serial)-25569)*86400000).toISOString().slice(0,10),source:p.source}]));
+ }
+ function listProducts(r,admin,state){const prices=admin&&includeLegacyReports?latestPrices(state,r):null;return r.products.filter(p=>admin||p.active).map(p=>{const b=r.balances.find(x=>x.productId===p.id);return {id:p.id,name:p.name,unit:p.unit,category:p.category,barcode:p.barcode,active:p.active,min:p.min,ideal:p.ideal,quantity:b?.quantity||0,imageKey:p.imageKey||'',...(admin?{cost:b?.cost||0,...(prices?{lastPurchase:prices.get(p.id)||null}:{})}:{})}})}
  function move(r){return {date:r.date,type:r.type,productId:r.productId,quantity:r.quantity,cost:r.cost,actor:r.actor,purpose:r.purpose}}
  async function execute(token,action,body={}){
   check(['home','stock','history','reports','ownReimbursements','backup','withdraw','withdrawBatch','manualEntry','productEdit','productStatus','settle','shopping'].includes(action),'Operação indisponível.');
@@ -14,7 +30,7 @@ function create({verifySession,store,today,engine=root.EstoqueFIFO,includeLegacy
    const current=await store.read();check(current&&Number.isSafeInteger(current.revision),'Estoque não inicializado.');
    const state=current.state,r=engine.replay(state),admin=user.role==='admin';
    if(action==='home')return {user:{name:user.username,role:user.role,permissions:user.permissions},activeProducts:r.products.filter(x=>x.active).length};
-   if(action==='stock')return {products:listProducts(r,admin),...(admin?{revision:current.revision}:{})};
+   if(action==='stock')return {products:listProducts(r,admin,state),...(admin?{revision:current.revision}:{})};
    if(action==='history'){
     const period=input.month;check(typeof period==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(period),'Competência inválida.');
     const legacy=state.archive.raw.Movimentacoes.slice(1).filter(x=>x[0]).map(x=>({date:new Date((Math.floor(x[1])-25569)*86400000).toISOString().slice(0,10),type:x[2],productId:String(x[3]),quantity:Math.round(x[6]*1000),cost:Math.round(x[8]*100),actor:String(x[9])}));
