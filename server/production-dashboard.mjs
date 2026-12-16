@@ -611,7 +611,6 @@ function createProduction({verifyToken,today=day}={}){
    if(['pushConfig','pushDevices','pushSubscribe','pushRevoke'].includes(action)){
     if(!admin)return json(403,{error:'Acesso administrativo necessário.'},allowed);
     const enabled=env.ENABLE_PRODUCTION_PUSH_REGISTRATION==='true';
-    if(!enabled&&action==='pushDevices')return json(503,{error:'Cadastro de dispositivos desativado.'},allowed);
     const devices=globalThis.EstoquePushDevices.create({db,principal,row,enabled,publicKey:env.PUSH_VAPID_PUBLIC_KEY});
     return json(200,await devices.execute(action,input),allowed);
    }
