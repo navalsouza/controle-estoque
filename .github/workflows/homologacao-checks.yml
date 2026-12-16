@@ -66,11 +66,13 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Validar interface em navegador com dados fictícios
         run: node tests/production-browser-regression.mjs
+      - name: Validar instalação PWA e isolamento offline
+        run: node tests/production-pwa-regression.mjs
       - name: Guardar capturas dos testes visuais
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: interface-v12-capturas-ficticias
+          name: interface-v13-capturas-ficticias
           path: ui-test-artifacts/
           if-no-files-found: ignore
           retention-days: 7
