@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import '../production/dashboard.js';
+import '../interface/catalog.js';
+const D=globalThis.EstoqueDashboard,C=globalThis.EstoqueCatalog;
+const base={purchases:200,businessConsumption:100,reimbursableConsumption:20,personalConsumption:30,reimbursementsReceived:10,pendingReimbursements:40,entries:2,exits:3};
+const report={...base,month:'2026-12',scope:'all',newOnly:false,legacy:{...base,unclassifiedConsumption:50,otherMovements:1}};
+const result=D.combine(report,'2026-12');
+assert.equal(result.purchases,400);assert.equal(result.totalConsumption,350);
+assert.equal(result.pendingReimbursements,80);assert.equal(result.entries,4);assert.equal(result.otherMovements,1);
+for(const bad of [{...report,scope:'own'},{...report,legacy:null},{...report,month:'2026-11'},{...report,purchases:null},{...report,purchases:-1},{...report,purchases:Number.MAX_SAFE_INTEGER}])assert.throws(()=>D.combine(bad,'2026-12'));
+const p={id:'a',active:true,category:'A',cost:100,quantity:1000,min:1000,ideal:2000};
+const inv=D.inventory([p,{...p,id:'b',active:false,cost:25},{...p,id:'c',category:'B',quantity:0,cost:0}],C.classify);
+assert.deepEqual(inv,{value:125,inactiveValue:25,active:2,critical:2,restock:2,categories:[['A',125],['B',0]]});
+assert.throws(()=>D.inventory([p,p],C.classify));assert.throws(()=>D.inventory([{...p,cost:undefined}],C.classify));
+assert.equal(D.previousMonth('2026-01'),'2025-12');assert.equal(D.previousMonth('2026-12'),'2026-11');assert.throws(()=>D.previousMonth('2026-13'));
+console.log('Dashboard: centavos, migração, escopo administrativo, saldos inativos, classificação e competência aprovados.');
