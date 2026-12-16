@@ -33,7 +33,7 @@ function monthsEnding(month,count){
 const trendFields=['purchases','totalConsumption','reimbursementsReceived','pendingReimbursements'];
 function trend(reports,months){
  if(!Array.isArray(reports)||!Array.isArray(months)||reports.length!==months.length||!months.length||months.length>12||new Set(months).size!==months.length)throw Error('Série mensal incompleta.');
- return months.map((month,i)=>({month,...Object.fromEntries(trendFields.map(k=>[k,combine(reports[i],month)[k]]))}));
+ return months.map((month,i)=>{const result=combine(reports[i],month);return {month,...Object.fromEntries(trendFields.map(k=>[k,result[k]]))}});
 }
 function consumptionRanking(rows,metric='cost',category=''){
  if(!Array.isArray(rows)||!['cost','movements'].includes(metric))throw Error('Ranking inválido.');
