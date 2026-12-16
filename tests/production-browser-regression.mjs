@@ -123,9 +123,9 @@ async function scenario({width,height,role,operations}){
    await page.locator('#shoppingAll').click();
    await page.locator('#shoppingFilter').selectOption('faltando');
    assert.equal(await page.locator('#shoppingRows .shopping-card').count(),1);
-   const amount=page.locator('#shoppingRows input[type=number]');
+   const amount=page.locator('#shoppingRows input[type=number]').first();
    await amount.fill('9');await amount.press('Tab');
-   assert.match(await page.locator('#shoppingText').inputValue(),/Chocolate: 9 un/);
+   assert.match(await page.locator('#shoppingText').inputValue(),/Chocolate: 9 un/);const manual=page.locator('#shoppingRows input[type=number]').nth(1);await manual.fill('10');await manual.press('Tab');assert.match(await page.locator('#shoppingRows').innerText(),/Preço manual/);assert.doesNotMatch(await page.locator('#shoppingSummary').innerText(),/sem preço/);
    await page.locator('#shoppingReload').click();await checkVisible(page,'shoppingBody');
    assert.match(await page.locator('#shoppingText').inputValue(),/Chocolate: 8 un/);
    assert.equal(actions.includes('shopping'),false);

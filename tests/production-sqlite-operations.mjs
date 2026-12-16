@@ -11,7 +11,7 @@ try{
  const raw={
  Produtos:[['ID','Produto','Unidade','EstoqueMinimo','Ativo','CriadoEm','AtualizadoEm','EstoqueIdeal','Categoria','CodigoBarras'],['p1','Produto ficticio','un',1,true,45000,45000,10,'Teste','']],
  Lotes:[['ID','ProdutoID','QuantidadeInicial','QuantidadeAtual','PrecoUnitario','CriadoEm','Usuario'],['l1','p1',3,3,2,45000,'admin_teste']],
- Movimentacoes:[['ID','DataHora','Tipo','ProdutoID','Produto','Unidade','Quantidade','PrecoUnitario','ValorTotal','Usuario','Detalhe']],
+ Movimentacoes:[['ID','DataHora','Tipo','ProdutoID','Produto','Unidade','Quantidade','PrecoUnitario','ValorTotal','Usuario','Detalhe'],['m1',45000,'ENTRADA','p1','Produto ficticio','un',3,2,6,'admin_teste',''],['m2',45001,'SAIDA','p1','Produto ficticio','un',1,9,9,'admin_teste','']],
  Reembolsos:[['ID','GrupoID','DataHora','Usuario','ProdutoID','Produto','Unidade','Quantidade','CustoUnitario','ValorTotal','Status','PagoEm','Observacao','MovimentoID']]
  };
  const state=globalThis.EstoqueFIFO.empty(globalThis.EstoqueLegacy.importArchive(raw),'2026-12-14');
@@ -28,13 +28,14 @@ try{
  const call=async(action,input={},token='a',env=live)=>{const res=await worker.fetch(new Request('https://local.invalid/api/stock',{method:'POST',headers:{Origin:'https://controle-estoque-2u3.pages.dev',Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({action,input})}),env);return {status:res.status,body:await res.json()}};
  const snapshot=()=>db.prepare('SELECT revision,payload FROM stock_state WHERE id=1').get();
  const replay=()=>globalThis.EstoqueFIFO.replay(JSON.parse(snapshot().payload));
+ assert.equal((await call('stock')).body.products[0].lastPurchase.unitCents,200);assert.equal(Object.hasOwn((await call('stock',{},'u')).body.products[0],'lastPurchase'),false);
  const entry={requestId:'entry1',productId:'p1',quantity:2000,unitCents:300};
  assert.equal((await call('manualEntry',entry,'a',readonly)).status,503);
  assert.notEqual((await call('manualEntry',entry,'u')).status,200);
  assert.equal(snapshot().revision,0);
  assert.equal((await call('manualEntry',entry)).status,200);
  assert.equal(replay().balances[0].quantity,5000);
- assert.equal(replay().balances[0].cost,1200);
+ assert.equal(replay().balances[0].cost,1200);assert.deepEqual((await call('stock')).body.products[0].lastPurchase,{unitCents:300,date:'2026-12-15',source:'current'});
  assert.equal(snapshot().revision,1);
  assert.equal((await call('manualEntry',entry)).body.replayed,true);
  assert.equal(snapshot().revision,1);

@@ -17,3 +17,12 @@ assert.match(msg,/Açaí: 10 un/);assert.match(msg,/Chocolate: 8 un/);assert.doe
 assert.throws(()=>S.build([p,p],C.classify));assert.throws(()=>S.estimate(rows[0],0));assert.throws(()=>S.build([{...p,quantity:-1}],C.classify));
 assert.equal(S.estimate({...rows[0],price:0.005},1000),5);
 console.log('Compras: prioridades, metas, custos desconhecidos, unidades, seleção e compartilhamento aprovados.');
+
+const lastPurchase={unitCents:1999,date:'2026-11-01',source:'legacy'};
+const [zero]=S.build([{...p,quantity:0,cost:0,lastPurchase}],C.classify);
+assert.equal(S.estimate(zero,2000),3998);assert.match(S.source(zero),/01\/11\/2026/);
+zero.manualPrice=2.5;assert.equal(S.estimate(zero,2000),5000);assert.equal(S.source(zero),'Preço manual');
+zero.manualPrice=null;assert.equal(S.estimate(zero,2000),3998);
+assert.equal(S.build([{...p,quantity:4000,min:4000,ideal:2000}],C.classify).length,0);
+const [conflict]=S.build([{...p,quantity:2000,min:4000,ideal:2000}],C.classify);assert.equal(conflict.target,4000);assert.equal(conflict.suggested,2000);assert.equal(conflict.adjustedTarget,true);
+assert.equal(S.build([{...p,lastPurchase:{...lastPurchase,unitCents:0}}],C.classify)[0].priceSource,'average');
