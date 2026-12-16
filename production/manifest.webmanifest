@@ -1,0 +1,26 @@
+{
+  "id": "/production/stock",
+  "name": "Controle de Estoque — Quiosque",
+  "short_name": "Estoque",
+  "lang": "pt-BR",
+  "description": "Controle de estoque do quiosque com acesso autenticado.",
+  "start_url": "/production/stock?source=pwa",
+  "scope": "/production/",
+  "display": "standalone",
+  "background_color": "#f1f5f9",
+  "theme_color": "#174f78",
+  "icons": [
+    {
+      "src": "/production/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/production/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
