@@ -46,7 +46,9 @@ jobs:
       - name: Testar preferências individuais locais
         run: node tests/production-preferences-regression.mjs
       - name: Testar base Web Push sem envios externos
-        run: node tests/production-web-push-regression.mjs
+        run: |
+          node tests/production-web-push-regression.mjs
+          node tests/production-push-client-regression.mjs
       - name: Validar contrato visual e controles da interface de produção
         run: node tests/production-ui-regression.mjs
       - name: Verificar sintaxe JavaScript
@@ -69,6 +71,7 @@ jobs:
           test -s dist/production/history.js
           test -s dist/production/exports.js
           test -s dist/production/preferences.js
+          test -s dist/production/push-client.js
           test -s dist/production/drive-backup.js
           test -s dist/production/drive-controller.js
           test -s dist/production/recovery-format.js
