@@ -161,8 +161,8 @@ async function scenario({width,height,role,operations}){
    assert.match(await page.locator('#historyRows').innerText(),/legacy-id/);
    await page.locator('#navExport').click();
    await checkVisible(page,'exportPanel');
-   await page.locator('#exportKind').selectOption('filtered');await page.locator('#exportPrepare').click();await checkVisible(page,'exportBody');
-   assert.equal(await page.locator('#exportPreview tbody tr').count(),1);assert.match(await page.locator('#exportPreview').innerText(),/legacy-id/);
+   await page.locator('#exportKind').selectOption('filtered');assert.equal(await page.locator('#exportMonth').inputValue(),'2026-09');assert.equal(await page.locator('#exportMonth').isDisabled(),true);await page.locator('#exportPrepare').click();await checkVisible(page,'exportBody');
+   assert.equal(await page.locator('#exportPreview tbody tr').count(),1);assert.match(await page.locator('#exportPreview').innerText(),/legacy-id/);assert.match(await page.locator('#exportPreview').innerText(),/03\/09\/2026/);assert.match(await page.locator('#exportPreview').innerText(),/R\$.*5,00/);assert.match(await page.locator('#exportPreview').innerText(),/CONTROLE DE ESTOQUE/);
    await page.locator('#exportKind').selectOption('stock');await checkHidden(page,'exportBody');
    await page.locator('#exportPrepare').click();await checkVisible(page,'exportBody');
    assert.equal(await page.locator('#exportPreview tbody tr').count(),4);

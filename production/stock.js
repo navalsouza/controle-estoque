@@ -281,12 +281,12 @@ function clearExport(){
  exportGeneration++;exportReport=null;$('exportBody').hidden=true;$('exportPreview').replaceChildren();$('exportPrint').replaceChildren();$('exportPrint').hidden=true;$('exportStatus').textContent='';
 }
 function reportNode(report,limit=report.rows.length){
- const node=el('div');node.append(el('h1',report.title));
+ const node=el('div'),heading=el('div',undefined,'report-heading');heading.append(el('p','CONTROLE DE ESTOQUE · QUIOSQUE', 'report-brand'),el('h1',report.title),el('p','Emitido em '+new Date().toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+' · Uso administrativo','report-meta'));node.append(heading);
  for(const note of report.notes)node.append(el('p',note));
  const table=el('table',undefined,'export-table'),thead=el('thead'),header=el('tr'),tbody=el('tbody');
  for(const label of report.headers){const th=el('th',label);th.scope='col';header.append(th)}thead.append(header);table.append(thead);
- for(const row of report.rows.slice(0,limit)){const tr=el('tr');for(const [i,value] of row.entries()){const money=report.headers[i].includes('(R$)');tr.append(el('td',value===null?'—':typeof value==='number'?(money?value.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}):value.toLocaleString('pt-BR',{maximumFractionDigits:3})):value))}tbody.append(tr)}
- table.append(tbody);node.append(table);
+ for(const row of report.rows.slice(0,limit)){const tr=el('tr');for(const [i,value] of row.entries()){const td=el('td',E.displayValue(report.headers[i],value));if(typeof value==='number')td.className='report-number';tr.append(td)}tbody.append(tr)}
+ table.append(tbody);node.append(table,el('p','Total de registros: '+report.rows.length,'report-meta'));
  if(limit<report.rows.length)node.append(el('p','Prévia: '+limit+' de '+report.rows.length+' linhas. O arquivo contém todas as linhas.'));
  return node;
 }
@@ -301,7 +301,7 @@ async function prepareExport(){
   else if(kind==='filtered'){
    if(!historyMonth||historyMonth!==$('month').value)throw Error('Consulte o histórico e aplique os filtros antes de exportar.');
    const rows=H.filter(historyRows,{search:$('historySearch').value,type:$('historyType').value,actor:$('historyActor').value,from:$('historyFrom').value,to:$('historyTo').value,sort:$('historySort').value});
-   report=E.history(rows,historyMonth);report.notes.push('Resultados dos filtros aplicados na última consulta de histórico.');
+   report=E.history(rows,historyMonth);report.notes.push('Resultados dos filtros aplicados na última consulta de histórico.');const details=[['Pesquisa','historySearch'],['Movimentação','historyType'],['Responsável','historyActor'],['De','historyFrom'],['Até','historyTo']].map(([label,id])=>$(id).value?label+': '+$(id).value:null).filter(Boolean);if(details.length)report.notes.push(details.join(' | '));
   }else if(kind==='shopping'){
    const selection=S.selected(shoppingRows,shoppingSelection);
    if(!selection.list.length)throw Error('Selecione os produtos na lista de compras antes de exportar.');
@@ -314,8 +314,9 @@ async function prepareExport(){
  }catch(e){if(n===epoch&&g===exportGeneration&&admin())$('exportStatus').textContent='Não foi possível preparar: '+e.message}
 }
 $('exportMonth').value=$('month').value;$('exportMonth').max=$('month').value;
-$('exportMonth').onchange=clearExport;$('exportKind').onchange=clearExport;
-$('navExport').onclick=()=>{if(admin())openPanel('exportPanel')};
+function syncExportMonth(){const kind=$('exportKind').value,field=$('exportMonth');if(kind==='filtered'){field.value=historyMonth||'';field.disabled=true}else{field.disabled=!['history','finance'].includes(kind);if(!field.value)field.value=$('month').value}}
+$('exportMonth').onchange=clearExport;$('exportKind').onchange=()=>{clearExport();syncExportMonth()};
+$('navExport').onclick=()=>{if(admin()){openPanel('exportPanel');syncExportMonth()}};
 $('exportPrepare').onclick=task(prepareExport);
 $('exportXlsx').onclick=()=>{if(!admin()||!exportReport||$('exportPanel').hidden)return;try{
  const bytes=E.workbook(exportReport),url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),a=el('a');a.href=url;a.download='estoque-'+$('exportKind').value+'-'+new Date().toISOString().slice(0,10)+'.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
