@@ -29,7 +29,7 @@ const checkHidden=async(p,id)=>assert.equal(await p.locator('#'+id).isVisible(),
 const checkWidth=async(p)=>assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Rolagem horizontal indevida');
 async function scenario({width,height,role,operations}){
  const context=await browser.newContext({viewport:{width,height},colorScheme:'light'}),page=await context.newPage(),errors=[],actions=[],unexpected=[];
- let noticeReads=0,subject='test';
+ let noticeReads=0,subject='test',pushEnabled=false,pushDevices=[];
  page.on('pageerror',e=>errors.push(e.message));
  await context.route('**/*',async route=>{
   const req=route.request(),url=req.url();
@@ -44,6 +44,13 @@ async function scenario({width,height,role,operations}){
    if(role==='admin'){data.history={moves:input?.month==='2026-09'?[...Array.from({length:28},()=>({date:'2026-09-01',type:'ENTRADA',productId:'p1',actor:'admin',quantity:1000,cost:1200})),{date:'2026-09-02',type:'SAIDA',productId:'p3',actor:'operador',quantity:1000,cost:1599},{date:'2026-09-03',type:'SAIDA',productId:'legacy-id',actor:'operador',quantity:1000,cost:500}]:[]};const totals={purchases:10000,businessConsumption:3000,reimbursableConsumption:2000,personalConsumption:1000,reimbursementsReceived:500,pendingReimbursements:1500,entries:2,exits:3};data.reports={...totals,month:input?.month,scope:'all',newOnly:false,legacy:{...totals,unclassifiedConsumption:1000,otherMovements:0}};}
    if(role==='admin'&&action==='history'&&input?.month===noticeMonth&&noticeReads<4){noticeReads++;const item={date:noticeMonth+'-01',type:'SAIDA',productId:'p1',actor:'admin',quantity:1000,cost:1200};data.history={moves:noticeReads===1?[item]:[item,item,{...item,type:'ENTRADA'}]};}
    if(role==='admin')data.backupRetentionPreview={mode:'preview-only',scanned:12,protected:2,retained:7,candidates:3,totalBytes:12288,retainedBytes:9216,candidateBytes:3072,deleted:0};
+   if(role==='admin'){
+    const publicKey='B'+'A'.repeat(86);
+    data.pushConfig={enabled:pushEnabled,publicKey:pushEnabled?publicKey:null,deliveryEnabled:false};
+    data.pushDevices={devices:pushDevices};
+    if(action==='pushSubscribe'&&pushEnabled){assert.equal(input.consent,true);assert.equal(input.publicKey,publicKey);const id=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(input.endpoint))).toString('hex');const device={id,label:input.label,createdAt:Date.now(),expiresAt:Date.now()+2592000000};pushDevices=[device];data.pushSubscribe={...device,deliveryEnabled:false}}
+    if(action==='pushRevoke'){pushDevices=pushDevices.filter(x=>x.id!==input.id);data.pushRevoke={ok:true}}
+   }
    if(!Object.hasOwn(data,action)){unexpected.push(action);return route.fulfill({status:403,headers,json:{error:'Operação bloqueada no teste'}})}
    return route.fulfill({headers,json:data[action]});
   }
@@ -202,12 +209,32 @@ async function scenario({width,height,role,operations}){
   await page.getByRole('button',{name:'Entrar teste'}).click();
   await page.locator('#catalog .item').first().waitFor();
   await page.locator('#navPreferences').click();await checkVisible(page,'preferencesPanel');
+  if(role==='admin'){
+   await checkVisible(page,'pushPanel');
+   assert.equal(actions.includes('pushConfig'),false);
+   await page.locator('#pushLoad').click();await page.locator('#pushStatus').filter({hasText:'desabilitado'}).waitFor();await checkHidden(page,'pushRegistration');
+   pushEnabled=true;
+   await page.evaluate(()=>{
+    let sub=null;globalThis.testPushPrompts=0;
+    Object.defineProperty(window,'PushManager',{value:class {},configurable:true});
+    Object.defineProperty(window,'Notification',{value:{permission:'default',requestPermission:async()=>{globalThis.testPushPrompts++;return 'granted'}},configurable:true});
+    const manager={getSubscription:async()=>sub,subscribe:async options=>{sub={endpoint:'https://fcm.googleapis.com/fcm/send/fictional-browser',options,unsubscribe:async()=>{sub=null;return true}};return sub}};
+    Object.defineProperty(navigator.serviceWorker,'getRegistration',{value:async()=>({active:true,pushManager:manager}),configurable:true});
+   });
+   await page.locator('#pushLoad').click();await checkVisible(page,'pushRegistration');await page.locator('#pushStatus').filter({hasText:'envio de notificações ainda desativado'}).waitFor();
+   assert.equal(await page.evaluate(()=>globalThis.testPushPrompts),0);
+   await page.locator('#pushLabel').fill('Celular fictício');await page.locator('#pushEnable').click();await page.locator('#pushStatus').filter({hasText:'Dispositivo cadastrado; envio ainda desativado'}).waitFor();
+   assert.equal(await page.evaluate(()=>globalThis.testPushPrompts),1);assert.equal(pushDevices.length,1);assert.match(await page.locator('#pushDevices').innerText(),/Celular fictício.*Este dispositivo/);
+   await page.locator('#pushDevices button').click();await page.locator('#pushStatus').filter({hasText:'Dispositivo revogado'}).waitFor();assert.equal(pushDevices.length,0);
+   await page.locator('#pushEnable').click();await page.locator('#pushStatus').filter({hasText:'Dispositivo cadastrado'}).waitFor();assert.equal(pushDevices.length,1);
+  }else await checkHidden(page,'pushPanel');
   await page.locator('#prefTheme').selectOption('light');await page.locator('#prefDensity').selectOption('compact');
   if(role==='admin'){await page.locator('#prefStart').selectOption('shopping');await page.locator('#prefHistory').selectOption('old');await page.locator('#prefShopping').selectOption('faltando')}
   else{await checkHidden(page,'prefShoppingLabel');await checkHidden(page,'prefMonitorLabel');assert.equal(await page.locator('#prefStart option[value=finance]').evaluate(option=>option.disabled),true)}
   await page.locator('#prefSave').click();assert.match(await page.locator('#prefStatus').innerText(),/salvas neste dispositivo/);
   assert.equal(await page.locator('html').getAttribute('data-density'),'compact');assert.equal(await page.locator('html').getAttribute('data-theme'),'light');await checkWidth(page);
   await page.locator('#logout').click();await checkHidden(page,'workspace');assert.equal(await page.locator('html').getAttribute('data-density'),'normal');
+  await page.locator('#google').waitFor({state:'visible'});assert.equal(pushDevices.length,0);
   await page.reload();await page.getByRole('button',{name:'Entrar teste'}).click();
   if(role==='admin'){await checkVisible(page,'shoppingBody');assert.equal(await page.locator('#shoppingFilter').inputValue(),'faltando')}
   else await page.locator('#catalog .item').first().waitFor();
