@@ -28,6 +28,8 @@ try{
   if(route.request().url()==='https://accounts.google.com/gsi/client')return route.fulfill({contentType:'application/javascript',body:"globalThis.google={accounts:{id:{initialize(){},renderButton(){}}}};"});
   return route.abort();
  });
+ // Exercise the manual fallback deterministically; native OS prompts are not simulated.
+ await context.addInitScript(()=>window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();e.stopImmediatePropagation()},true));
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(origin+manifest.start_url);
  assert.equal(await page.locator('link[rel=manifest]').getAttribute('href'),'/production/manifest.webmanifest');
