@@ -57,11 +57,24 @@ $('clearCart').onclick=()=>{if(!pending){cart.clear();renderCart()}};
 function openEditor(p){if(!writable||!admin()||!Number.isSafeInteger(revision))return;editing=p?.id||null;editorRevision=revision;$('editorTitle').textContent=p?'Editar produto':'Novo produto';for(const [id,v] of Object.entries({name:p?.name||'',category:p?.category||'',unit:p?.unit||'un',barcode:p?.barcode||'',min:(p?.min||0)/1000,ideal:(p?.ideal||0)/1000}))$(id).value=v;$('imageKey').replaceChildren(new Option('Automática',''),...Images.gallery().map(m=>new Option(m.key.replace(/^foto_/,'').replaceAll('_',' '),m.key)));$('imageKey').value=p?.imageKey||'';$('photoPanel').hidden=!editing;$('photoFile').value='';$('photoCamera').value='';$('editor').hidden=false;$('editor').scrollIntoView({block:'start'})}
 $('saveProduct').onclick=task(async()=>{if(!admin()||$('editor').hidden)throw Error('Cadastro indisponível.');const input={...(editing?{productId:editing}:{}),expectedRevision:editorRevision,name:$('name').value.trim(),category:$('category').value.trim(),unit:$('unit').value.trim(),barcode:$('barcode').value.trim(),min:scaled($('min').value,1000),ideal:scaled($('ideal').value,1000),imageKey:$('imageKey').value};if(!input.name||!input.unit||input.ideal&&input.ideal<input.min)throw Error('Confira nome, unidade e limites.');await write('productEdit',input,'Salvar cadastro sem alterar o saldo?')});
 $('newProduct').onclick=()=>openEditor(null);$('closeEditor').onclick=()=>{$('editor').hidden=true};function clearEntryDraft(){$('entryProduct').value='';$('entryQty').value='';$('entryPrice').value='';$('entryContext').textContent='';$('entryPreview').textContent='';$('saveEntry').disabled=true;}
+function entrySuggestions(p){
+ const target=p&&[p.min,p.ideal,p.quantity].every(n=>Number.isSafeInteger(n)&&n>=0)?Math.max(p.min,p.ideal):0;
+ const amount=target>0?Math.max(0,target-p.quantity):0;
+ const last=p?.lastPurchase;
+ const price=admin()&&last&&Number.isSafeInteger(last.unitCents)&&last.unitCents>0&&/^\d{4}-\d{2}-\d{2}$/.test(last.date)&&['legacy','current'].includes(last.source)?last:null;
+ return {amount,price};
+}
 function updateEntryContext(){
  const p=products.find(p=>p.active&&p.id===$('entryProduct').value);
  $('entryContext').textContent=p?p.name+' · Saldo atual: '+qty(p.quantity)+' '+p.unit:'Selecione o produto para registrar uma entrada.';
  $('saveEntry').disabled=true;$('entryPreview').textContent='';
- if(!p||!canEntry()||pending||busy)return;
+ const {amount,price}=entrySuggestions(p),available=!!p&&canEntry()&&!pending&&!busy;
+ $('entrySuggestions').hidden=!available||(!amount&&!price);
+ $('entrySuggestQty').hidden=!amount;$('entrySuggestQty').disabled=!available;
+ $('entrySuggestQty').textContent=amount?'Usar reposição: '+qty(amount)+' '+p.unit:'Usar reposição';
+ $('entrySuggestPrice').hidden=!price;$('entrySuggestPrice').disabled=!available;
+ $('entrySuggestPrice').textContent=price?'Usar último preço: '+brl(price.unitCents)+' ('+price.date.split('-').reverse().join('/')+')':'Usar último preço';
+ if(!available)return;
  try{
   const q=scaled($('entryQty').value,1000,1),price=scaled($('entryPrice').value,100);
   const total=q*price,next=p.quantity+q;
@@ -78,6 +91,8 @@ function openEntryFor(id=''){
  updateEntryContext();$('entryPanel').hidden=false;$('entryPanel').scrollIntoView({block:'start'});
  (p?$('entryQty'):$('entryProduct')).focus();
 }
+$('entrySuggestQty').onclick=()=>{if(!canEntry()||busy||pending||$('entryPanel').hidden)return;const {amount}=entrySuggestions(products.find(p=>p.active&&p.id===$('entryProduct').value));if(amount>0){$('entryQty').value=String(amount/1000);updateEntryContext()}};
+$('entrySuggestPrice').onclick=()=>{if(!canEntry()||busy||pending||$('entryPanel').hidden)return;const {price}=entrySuggestions(products.find(p=>p.active&&p.id===$('entryProduct').value));if(price){$('entryPrice').value=String(price.unitCents/100);updateEntryContext()}};
 $('entryQty').oninput=updateEntryContext;$('entryPrice').oninput=updateEntryContext;
 $('entryProduct').onchange=()=>{$('entryQty').value='';$('entryPrice').value='';updateEntryContext()};
 $('openEntry').onclick=()=>openEntryFor();$('closeEntry').onclick=()=>{$('entryPanel').hidden=true;clearEntryDraft();updateEntryContext()};
