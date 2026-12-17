@@ -144,6 +144,25 @@ try{
  assert.equal(replay().balances[0].quantity,balanceBefore+2000);
  assert.deepEqual(JSON.parse(snapshot().payload).archive,state.archive);
  console.log('Referências fiscais: idempotência, duplicidade entre contas, concorrência e atomicidade aprovadas.');
+ // Shared aliases are metadata, not stock movements. Preserve old state and reject stale edits.
+ const beforeAlias=snapshot(),aliasRef='d'.repeat(64),aliasInput={ref:aliasRef,productId:'p1',previous:null,expectedRevision:beforeAlias.revision,unit:'UN',barcode:''};
+ assert.notEqual((await call('invoiceAlias',aliasInput,'u')).status,200);
+ assert.notEqual((await call('invoiceAlias',{...aliasInput,unit:'CX'},'a')).status,200);
+ assert.notEqual((await call('invoiceAlias',aliasInput,'a',readonly)).status,200);
+ assert.deepEqual(snapshot(),beforeAlias);
+ assert.equal((await call('invoiceAlias',aliasInput,'a')).status,200);
+ const afterAlias=snapshot();
+ assert.deepEqual((await call('stock',{invoiceAliases:true},'b')).body.invoiceAliases,{[aliasRef]:'p1'});
+ assert.equal(Object.hasOwn((await call('stock',{invoiceAliases:true},'u')).body,'invoiceAliases'),false);
+ assert.deepEqual(JSON.parse(afterAlias.payload).events,JSON.parse(beforeAlias.payload).events);
+ assert.deepEqual(JSON.parse(afterAlias.payload).archive,state.archive);
+ assert.deepEqual((await call('backup')).body.state.invoiceAliases,{[aliasRef]:'p1'});
+ assert.notEqual((await call('invoiceAlias',{...aliasInput,productId:null,previous:'p1'},'b')).status,200);
+ assert.deepEqual(snapshot(),afterAlias);
+ assert.equal((await call('invoiceAlias',{...aliasInput,expectedRevision:afterAlias.revision,productId:null,previous:'p1'},'b')).status,200);
+ assert.deepEqual((await call('stock',{invoiceAliases:true},'a')).body.invoiceAliases,{});
+ assert.deepEqual(JSON.parse(snapshot().payload).events,JSON.parse(beforeAlias.payload).events);
+ console.log('Associações compartilhadas: permissões, leitura entre contas, backup, conflito de revisão e preservação de movimentos aprovados.');
  assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
  console.log('Web Push delivery: baselines, concurrent claims, real movements, idempotence, metadata, revocation, expiry and ambiguous failures passed.');
  console.log('Web Push registrations: role, consent, ownership, caps, revocation, disabled delivery and preserved stock passed.');
