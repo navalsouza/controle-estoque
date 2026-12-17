@@ -1,7 +1,7 @@
 (()=>{
 'use strict';
 const parentOrigin=new URL(location.href).origin;
-const cdn='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/6.5.438/';
+const cdn='https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/legacy/build/';
 let used=false;
 async function extract(buffer){
  const lib=await import(cdn+'pdf.min.mjs');
