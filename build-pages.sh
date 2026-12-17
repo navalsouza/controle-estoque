@@ -9,7 +9,7 @@ cp preview/index.html preview/app.js dist/preview/
 cp pilot/index.html pilot/app.js pilot/config.js dist/pilot/
 for name in legacy fifo sync drive cloud-session google-auth; do cp "migration/$name.js" dist/migration/; done
 mkdir -p dist/production
-cp production/index.html production/setup.js production/stock.html production/stock.js production/purchase-nfe.js production/dashboard.js production/shopping.js production/history.js production/notifications.js production/exports.js production/preferences.js production/push-client.js production/drive-backup.js production/drive-controller.js production/recovery-format.js dist/production/
+cp production/index.html production/setup.js production/stock.html production/stock.js production/purchase-nfe.js production/purchase-pdf.js production/purchase-pdf-reader.js production/purchase-pdf-reader.html production/dashboard.js production/shopping.js production/history.js production/notifications.js production/exports.js production/preferences.js production/push-client.js production/drive-backup.js production/drive-controller.js production/recovery-format.js dist/production/
 cp production/manifest.webmanifest production/pwa.js production/pwa-sw.js dist/production/
 python3 production/build-pwa-icons.py dist/production
 printf '/ /preview/ 302\n' > dist/_redirects
