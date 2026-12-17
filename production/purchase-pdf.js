@@ -1,5 +1,15 @@
 (function(root){'use strict';
 const normalize=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+// Only explicit same-line name / quantity / unit / unit-price / total layouts.
+function suggestion(line,p){
+ const unit=normalize(p.unit),name=normalize(p.name);
+ if(!unit||!name)return null;
+ const prefix=line.match(/^(.+?)\s+(\d{1,9}(?:,\d{1,3})?)\s+([A-Za-zÀ-ÿ]{1,12})\s+(?:R\$\s*)?(\d{1,9},\d{2})\s+(?:R\$\s*)?(\d{1,9},\d{2})\s*$/);
+ if(!prefix||normalize(prefix[1])!==name||normalize(prefix[3])!==unit)return null;
+ const q=Math.round(Number(prefix[2].replace(',','.'))*1000),price=Math.round(Number(prefix[4].replace(',','.'))*100),total=Math.round(Number(prefix[5].replace(',','.'))*100);
+ if(q<=0||!Number.isSafeInteger(q*price)||Math.round(q*price/1000)!==total)return null;
+ return {quantity:q,unitCents:price,total};
+}
 function candidates(lines,products){
  const names=new Map();
  for(const p of products){if(!p.active)continue;const name=normalize(p.name);if(name.length<3)continue;if(!names.has(name))names.set(name,[]);names.get(name).push(p)}
@@ -7,7 +17,7 @@ function candidates(lines,products){
  for(const [name,rows] of names){
   if(rows.length!==1)continue;
   const hits=lines.filter(line=>(' '+normalize(line)+' ').includes(' '+name+' ')).slice(0,3);
-  if(hits.length)result.push({productId:rows[0].id,lines:hits});
+  if(hits.length){const proposal=hits.length===1?suggestion(hits[0],rows[0]):null;result.push({productId:rows[0].id,lines:hits,proposal})}
  }
  return result.slice(0,100);
 }
