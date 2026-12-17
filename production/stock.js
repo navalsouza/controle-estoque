@@ -168,6 +168,11 @@ function showPurchasePdf(lines){
   const box=el('div',undefined,'note'),b=el('button','Conferir e adicionar produto','secondary');
   box.append(el('strong',p.name),el('p',match.lines.join(' · ')),b);
   b.onclick=()=>{if(!canEntry()||pending||busy||$('purchasePdfReview').hidden||$('stockPanel').hidden)return;openEntryFor(p.id)};
+  if(match.proposal){
+   const v=match.proposal,use=el('button','Usar valores sugeridos','secondary');
+   box.append(el('small','Sugestão para conferir: '+qty(v.quantity)+' '+p.unit+' × '+brl(v.unitCents)+' = '+brl(v.total)),use);
+   use.onclick=()=>{if(!canEntry()||pending||busy||$('purchasePdfReview').hidden||$('stockPanel').hidden)return;openEntryFor(p.id);$('entryQty').value=String(v.quantity/1000);$('entryPrice').value=String(v.unitCents/100);updateEntryContext()};
+  }
   target.append(box);
  }
  $('purchasePdfStatus').textContent=matches.length+' possível(is) produto(s) identificado(s). Nenhuma entrada registrada.';
