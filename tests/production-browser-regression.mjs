@@ -30,7 +30,7 @@ const openActions=async(p)=>{const menu=p.locator('#stockActions');if(!(await me
 const checkWidth=async(p)=>assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Rolagem horizontal indevida');
 async function scenario({width,height,role,operations}){
  const context=await browser.newContext({viewport:{width,height},colorScheme:'light'}),page=await context.newPage(),errors=[],actions=[],unexpected=[];
- let noticeReads=0,subject='test',pushEnabled=false,pushDevices=[];
+ let noticeReads=0,subject='test',pushEnabled=false,pushDevices=[],aliasSupport=false,sharedAliases={},aliasRevision=0;
  page.on('pageerror',e=>errors.push(e.message));
  await context.route('**/*',async route=>{
   const req=route.request(),url=req.url();
@@ -43,7 +43,7 @@ async function scenario({width,height,role,operations}){
    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
    const {action,input}=req.postDataJSON();actions.push(action);
    assert.equal(req.headers().authorization,'Bearer fictional-token');
-   const data={identity:{profile:{subject,username:'Perfil fictício',role,active:true,reimbursable:true,permissions:{estoque:true}},email:'test@example.invalid',operations},stock:{products,revision:0,...(input?.invoiceProtection===true?{invoiceProtection:1}:{})},photoList:{items:[]},users:{users:[]},ownReimbursements:{items:[]}};
+   const data={identity:{profile:{subject,username:'Perfil fictício',role,active:true,reimbursable:true,permissions:{estoque:true}},email:'test@example.invalid',operations},stock:{products,revision:aliasRevision,...(input?.invoiceProtection===true?{invoiceProtection:1}:{}),...(aliasSupport&&input?.invoiceAliases===true&&role==='admin'?{invoiceAliases:sharedAliases}:{})},photoList:{items:[]},users:{users:[]},ownReimbursements:{items:[]}};
    if(role==='admin'){data.history={moves:input?.month==='2026-09'?[...Array.from({length:28},()=>({date:'2026-09-01',type:'ENTRADA',productId:'p1',actor:'admin',quantity:1000,cost:1200})),{date:'2026-09-02',type:'SAIDA',productId:'p3',actor:'operador',quantity:1000,cost:1599},{date:'2026-09-03',type:'SAIDA',productId:'legacy-id',actor:'operador',quantity:1000,cost:500}]:[]};const totals={purchases:10000,businessConsumption:3000,reimbursableConsumption:2000,personalConsumption:1000,reimbursementsReceived:500,pendingReimbursements:1500,entries:2,exits:3};data.reports={...totals,month:input?.month,scope:'all',newOnly:false,legacy:{...totals,unclassifiedConsumption:1000,otherMovements:0}};}
    if(role==='admin'&&action==='history'&&input?.month===noticeMonth&&noticeReads<4){noticeReads++;const item={date:noticeMonth+'-01',type:'SAIDA',productId:'p1',actor:'admin',quantity:1000,cost:1200};data.history={moves:noticeReads===1?[item]:[item,item,{...item,type:'ENTRADA'}]};}
    if(role==='admin')data.backupRetentionPreview={mode:'preview-only',scanned:12,protected:2,retained:7,candidates:3,totalBytes:12288,retainedBytes:9216,candidateBytes:3072,deleted:0};
@@ -53,6 +53,11 @@ async function scenario({width,height,role,operations}){
     data.pushDevices={devices:pushDevices};
     if(action==='pushSubscribe'&&pushEnabled){assert.equal(input.consent,true);assert.equal(input.publicKey,publicKey);const id=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(input.endpoint))).toString('hex');const device={id,label:input.label,createdAt:Date.now(),expiresAt:Date.now()+2592000000};pushDevices=[device];data.pushSubscribe={...device,deliveryEnabled:false}}
     if(action==='pushRevoke'){pushDevices=pushDevices.filter(x=>x.id!==input.id);data.pushRevoke={ok:true}}
+   }
+   if(action==='invoiceAlias'&&role==='admin'&&aliasSupport){
+    assert.equal(input.expectedRevision,aliasRevision);assert.match(input.ref,/^[a-f0-9]{64}$/);assert.equal(input.previous,sharedAliases[input.ref]??null);
+    if(input.productId===null)delete sharedAliases[input.ref];else{assert.equal(input.productId,'p1');sharedAliases[input.ref]=input.productId}
+    data.invoiceAlias={ok:true,revision:++aliasRevision,invoiceAliases:sharedAliases};
    }
    if(action==='shopping'&&role==='admin'&&operations==='enabled'){assert.match(input.items[0].invoiceRef,/^[a-f0-9]{64}$/);assert.deepEqual(input.items,[{productId:'p1',quantity:4000,unitCents:1200,invoiceRef:input.items[0].invoiceRef},{productId:'p2',quantity:2000,unitCents:2800}]);assert.ok(input.requestId);data.shopping={ok:true,revision:1,invoiceProtection:1};}
    if(!Object.hasOwn(data,action)){unexpected.push(action);return route.fulfill({status:403,headers,json:{error:'Operação bloqueada no teste'}})}
@@ -232,8 +237,19 @@ async function scenario({width,height,role,operations}){
    await loadAlias(aliasXml.replace('NFe22222222222222222222222222222222222222222222','NFe33333333333333333333333333333333333333333333'));
    assert.equal(await page.locator('#purchaseImportRows input:checked').count(),0);
    await page.locator('#purchaseImportCancel').click();
-   await loadAlias(aliasXml);await page.locator('#purchaseImportRows').getByRole('button',{name:'Remover associação'}).click();
+   await loadAlias(aliasXml);page.once('dialog',d=>d.accept());await page.locator('#purchaseImportRows').getByRole('button',{name:'Remover associação'}).click();
    assert.equal(await page.locator('#purchaseImportRows input:checked').count(),0);
+   await page.locator('#purchaseImportCancel').click();assert.equal(actions.includes('shopping'),false);
+   aliasSupport=true;await loadAlias(aliasXml);
+   assert.match(await page.locator('#purchaseAliasScope').innerText(),/Associações compartilhadas/);
+   await page.locator('#purchaseImportRows select').selectOption('p1');
+   page.once('dialog',d=>d.accept());await page.locator('#purchaseImportRows').getByRole('button',{name:'Memorizar associação'}).click();
+   await page.locator('#purchaseImportRows').filter({hasText:'Associação aprendida'}).waitFor();
+   assert.equal(Object.keys(sharedAliases).length,1);
+   await page.locator('#purchaseImportCancel').click();
+   await loadAlias(aliasXml);assert.equal(await page.locator('#purchaseImportRows input:checked').count(),1);
+   page.once('dialog',d=>d.accept());await page.locator('#purchaseImportRows').getByRole('button',{name:'Remover associação'}).click();
+   await page.locator('#purchaseImportRows').filter({hasText:'Produto não localizado'}).waitFor();assert.equal(Object.keys(sharedAliases).length,0);
    await page.locator('#purchaseImportCancel').click();assert.equal(actions.includes('shopping'),false);
    const xml='<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe Id="NFe11111111111111111111111111111111111111111111">'+line(1,'Açaí','UN','3.0000','12.0000000000','36.00')+line(2,'Guaraná','CX','2','28','56.00')+line(3,'Chocolate','UN','1','20','20.00','<vDesc>2.00</vDesc>')+line(4,'Produto desconhecido','UN','1','2','2.00')+'</infNFe></NFe></nfeProc>';
    await page.locator('#purchaseXml').setInputFiles({name:'nota-ficticia.xml',mimeType:'application/xml',buffer:Buffer.from(xml)});

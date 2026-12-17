@@ -75,6 +75,10 @@ function metadata(c,products,productId){
 }
 function replay(s){
  check(s?.schema===1&&Array.isArray(s.events)&&s.events.length<=100000,'Estado inválido.');
+ if(Object.hasOwn(s,'invoiceAliases')){
+  const aliases=s.invoiceAliases;
+  check(aliases&&typeof aliases==='object'&&!Array.isArray(aliases)&&Object.keys(aliases).length<=1000&&Object.entries(aliases).every(([k,v])=>/^[a-f0-9]{64}$/.test(k)&&typeof v==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(v)),'Associações fiscais inválidas.');
+ }
  const base=empty(s.archive,s.cutover),products=clone(base.archive.products),lots=clone(base.archive.lots),moves=[],reimbursements=[],legacyReimbursements=historicalReimbursements(base.archive),seen=new Set(),invoiceRefs=new Set();
  const getProduct=k=>{const p=products.find(x=>x.id===k);check(p&&p.active,'Produto inexistente ou inativo.');return p};
  let previous=s.cutover;
@@ -134,7 +138,7 @@ root.EstoqueFIFO={empty,replay,apply,report};
  */
 (function(root){'use strict';
 const check=(v,m)=>{if(!v)throw Error(m)},flags=['estoque','historico','compras','relatorios'];
-const actions=Object.freeze({home:'active',stock:'estoque',history:'historico',reports:'relatorios',withdraw:'estoque',withdrawBatch:'estoque',shopping:'compras',manualEntry:'admin',productEdit:'admin',productStatus:'admin',settle:'admin',users:'admin',backup:'admin',reconcile:'admin',ownReimbursements:'own'});
+const actions=Object.freeze({home:'active',stock:'estoque',history:'historico',reports:'relatorios',withdraw:'estoque',withdrawBatch:'estoque',shopping:'compras',invoiceAlias:'admin',manualEntry:'admin',productEdit:'admin',productStatus:'admin',settle:'admin',users:'admin',backup:'admin',reconcile:'admin',ownReimbursements:'own'});
 function normalize(row){
  check(row&&typeof row.subject==='string'&&row.subject.length>0&&typeof row.username==='string'&&row.username.length>0,'Usuário inválido.');
  check(['admin','usuario'].includes(row.role)&&typeof row.active==='boolean','Perfil inválido.');
@@ -252,12 +256,12 @@ function create({verifySession,store,today,engine=root.EstoqueFIFO,includeLegacy
  function listProducts(r,admin,state){const prices=admin&&includeLegacyReports?latestPrices(state,r):null;return r.products.filter(p=>admin||p.active).map(p=>{const b=r.balances.find(x=>x.productId===p.id);return {id:p.id,name:p.name,unit:p.unit,category:p.category,barcode:p.barcode,active:p.active,min:p.min,ideal:p.ideal,quantity:b?.quantity||0,imageKey:p.imageKey||'',...(admin?{cost:b?.cost||0,...(prices?{lastPurchase:prices.get(p.id)||null}:{})}:{})}})}
  function move(r){return {date:r.date,type:r.type,productId:r.productId,quantity:r.quantity,cost:r.cost,actor:r.actor,purpose:r.purpose}}
  async function execute(token,action,body={}){
-  check(['home','stock','history','reports','ownReimbursements','backup','withdraw','withdrawBatch','manualEntry','productEdit','productStatus','settle','shopping'].includes(action),'Operação indisponível.');
+  check(['home','stock','history','reports','ownReimbursements','backup','withdraw','withdrawBatch','manualEntry','productEdit','productStatus','settle','shopping','invoiceAlias'].includes(action),'Operação indisponível.');
   return policy.execute(token,action,body,async({user,input})=>{
    const current=await store.read();check(current&&Number.isSafeInteger(current.revision),'Estoque não inicializado.');
    const state=current.state,r=engine.replay(state),admin=user.role==='admin';
    if(action==='home')return {user:{name:user.username,role:user.role,permissions:user.permissions},activeProducts:r.products.filter(x=>x.active).length};
-   if(action==='stock')return {products:listProducts(r,admin,state),...(admin?{revision:current.revision}:{}),...(input.invoiceProtection===true?{invoiceProtection:1}:{})};
+   if(action==='stock')return {products:listProducts(r,admin,state),...(admin?{revision:current.revision}:{}),...(input.invoiceProtection===true?{invoiceProtection:1}:{}),...(input.invoiceAliases===true&&(admin||user.permissions.compras)?{invoiceAliases:clone(state.invoiceAliases||{})}:{})};
    if(action==='history'){
     const period=input.month;check(typeof period==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(period),'Competência inválida.');
     const legacy=state.archive.raw.Movimentacoes.slice(1).filter(x=>x[0]).map(x=>({date:new Date((Math.floor(x[1])-25569)*86400000).toISOString().slice(0,10),type:x[2],productId:String(x[3]),quantity:Math.round(x[6]*1000),cost:Math.round(x[8]*100),actor:String(x[9])}));
@@ -279,6 +283,24 @@ function create({verifySession,store,today,engine=root.EstoqueFIFO,includeLegacy
    }
    if(action==='ownReimbursements'){return {items:r.legacyReimbursements.concat(r.reimbursements).filter(x=>admin||x.actor===user.username).map(x=>({id:x.id,date:x.date,productId:x.productId,cost:x.cost,status:x.status,paidDate:x.paidDate||null,legacy:x.legacy===true,...(x.legacy?{groupId:x.groupId}:{})}))}}
    if(action==='backup')return {format:'estoque-admin-pilot-v1',state:clone(state),revision:current.revision};
+   if(action==='invoiceAlias'){
+    check(Number.isSafeInteger(input.expectedRevision)&&input.expectedRevision===current.revision,'Associações desatualizadas. Consulte o estoque novamente.');
+    check(typeof input.ref==='string'&&/^[a-f0-9]{64}$/.test(input.ref),'Referência de associação inválida.');
+    const aliases=clone(state.invoiceAliases||{});
+    check((aliases[input.ref]??null)===input.previous,'Associação alterada em outro dispositivo. Consulte novamente.');
+    if(input.productId===null)delete aliases[input.ref];
+    else{
+     const productId=safeId(input.productId),p=r.products.find(p=>p.id===productId&&p.active);
+     check(p,'Produto inexistente ou inativo.');
+     check(typeof input.unit==='string'&&input.unit.length<=30&&p.unit.trim().toLowerCase()===input.unit.trim().toLowerCase(),'Unidade incompatível.');
+     check(typeof input.barcode==='string'&&/^(?:\d{8,14})?$/.test(input.barcode)&&(!input.barcode||!p.barcode||String(p.barcode).trim()===input.barcode),'Código de barras incompatível.');
+     aliases[input.ref]=productId;
+    }
+    check(Object.keys(aliases).length<=1000,'Limite de associações atingido.');
+    const next={...clone(state),invoiceAliases:aliases};engine.replay(next);
+    if(!await store.commit({subject:user.subject,profileRevision:current.profileRevision??null,expectedRevision:current.revision,next,authorizedUser:user,action})){const error=Error('Conflito de versão ou alteração de permissão. Atualize e confira.');error.code='STATE_CONFLICT';throw error}
+    return {ok:true,revision:current.revision+1,invoiceAliases:aliases};
+   }
    const requestId=safeId(input.requestId),id=safeId(user.subject+'-'+(action==='withdrawBatch'?'batch-':'')+requestId),date=today(),actor=user.username;let commands=[];
    if(action==='withdraw')commands=[{id,date,type:'exit',productId:safeId(input.productId),quantity:input.quantity,actor,purpose:input.purpose}];
    if(action==='withdrawBatch'){
