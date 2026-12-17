@@ -205,7 +205,8 @@ async function scenario({width,height,role,operations}){
    assert.equal(actions.includes('shopping'),false,'cancelar confirmação não grava');
    assert.match(await page.locator('#purchaseSummary').innerText(),/104,00/);
    page.once('dialog',d=>d.accept());await page.locator('#purchaseConfirm').click();
-   await checkHidden(page,'purchasePanel');assert.equal(actions.filter(a=>a==='shopping').length,1);
+   await page.locator('#status').filter({hasText:'Operação confirmada pelo servidor.'}).waitFor();
+   await page.locator('#purchasePanel').waitFor({state:'hidden'});assert.equal(actions.filter(a=>a==='shopping').length,1);
    await openActions(page);await page.locator('#navBackup').click();await checkVisible(page,'backupPanel');await checkWidth(page);
    await page.locator('#retentionPreview').click();await checkVisible(page,'retentionResult');assert.match(await page.locator('#retentionStatus').innerText(),/Nenhum arquivo excluído/);assert.match(await page.locator('#retentionResult').innerText(),/Candidatas à revisão\s*3/);await checkWidth(page);
    assert.equal(await page.locator('#navBackup').getAttribute('aria-current'),'page');
