@@ -154,12 +154,28 @@ async function scenario({width,height,role,operations}){
    await page.locator('#newProduct').click();await checkVisible(page,'editor');await checkWidth(page);
    await page.locator('#closeEditor').click();
    await page.locator('#openEntry').click();await checkVisible(page,'entryPanel');await checkWidth(page);
+   assert.equal(await page.locator('#entryProduct').inputValue(),'');
+   assert.equal(await page.locator('#saveEntry').isDisabled(),true);
    await page.locator('#closeEntry').click();
+   const card=page.locator('#catalog .item').filter({has:page.getByText('Açaí',{exact:true})});
+   await card.getByRole('button',{name:'Registrar entrada',exact:true}).click();
+   await checkVisible(page,'entryPanel');assert.equal(await page.locator('#entryProduct').inputValue(),'p1');
+   assert.match(await page.locator('#entryContext').innerText(),/Açaí.*Saldo atual: 2 un/);
+   await page.locator('#entryQty').fill('3');await page.locator('#entryPrice').fill('12');
+   await page.locator('#search').fill('acai');
+   assert.equal(await page.locator('#entryProduct').inputValue(),'p1');
+   assert.equal(await page.locator('#entryQty').inputValue(),'3');assert.equal(await page.locator('#entryPrice').inputValue(),'12');
+   await page.locator('#entryProduct').selectOption('p2');
+   assert.equal(await page.locator('#entryQty').inputValue(),'');assert.equal(await page.locator('#entryPrice').inputValue(),'');
+   assert.match(await page.locator('#entryContext').innerText(),/Guaraná/);
+   await page.locator('#closeEntry').click();await page.locator('#search').fill('');
+   assert.equal(actions.includes('manualEntry'),false,'abrir formulário não grava estoque');
+   assert.equal(await page.locator('#catalog .item').getByRole('button',{name:'Registrar entrada',exact:true}).count(),3);
    await openActions(page);await page.locator('#navBackup').click();await checkVisible(page,'backupPanel');await checkWidth(page);
    await page.locator('#retentionPreview').click();await checkVisible(page,'retentionResult');assert.match(await page.locator('#retentionStatus').innerText(),/Nenhum arquivo excluído/);assert.match(await page.locator('#retentionResult').innerText(),/Candidatas à revisão\s*3/);await checkWidth(page);
    assert.equal(await page.locator('#navBackup').getAttribute('aria-current'),'page');
   }else{
-   await openActions(page);await checkHidden(page,'navBackup');await checkHidden(page,'navUsers');await checkHidden(page,'navExport');await checkVisible(page,'navPreferences');await checkHidden(page,'exportBody');await checkHidden(page,'navFinance');await checkHidden(page,'navShopping');await checkHidden(page,'stockAlertShopping');await checkHidden(page,'shoppingBody');await checkHidden(page,'financeBody');assert.equal(actions.includes('reports'),false);await checkHidden(page,'newProduct');await checkHidden(page,'openEntry');
+   await openActions(page);await checkHidden(page,'navBackup');await checkHidden(page,'navUsers');await checkHidden(page,'navExport');await checkVisible(page,'navPreferences');await checkHidden(page,'exportBody');await checkHidden(page,'navFinance');await checkHidden(page,'navShopping');await checkHidden(page,'stockAlertShopping');await checkHidden(page,'shoppingBody');await checkHidden(page,'financeBody');assert.equal(actions.includes('reports'),false);await checkHidden(page,'newProduct');await checkHidden(page,'openEntry');assert.equal(await page.locator('#catalog .item').getByRole('button',{name:'Registrar entrada',exact:true}).count(),0);
    assert.equal(await page.locator('#catalog .item').getByText('Valor:',{exact:false}).count(),0);
    if(operations!=='enabled')assert.equal(await page.getByRole('button',{name:'Adicionar retirada'}).count(),0);
   }
