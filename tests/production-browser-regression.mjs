@@ -186,6 +186,23 @@ async function scenario({width,height,role,operations}){
    await page.locator('#closeEntry').click();await page.locator('#search').fill('');
    assert.equal(actions.includes('manualEntry'),false,'abrir formulário não grava estoque');
    assert.equal(await page.locator('#catalog .item').getByRole('button',{name:'Registrar entrada',exact:true}).count(),3);
+   await checkVisible(page,'purchaseImport');
+   const line=(i,name,unit,q,price,total,extra='',barcode='SEM GTIN')=>'<det nItem="'+i+'"><prod><xProd>'+name+'</xProd><cEAN>'+barcode+'</cEAN><uCom>'+unit+'</uCom><qCom>'+q+'</qCom><vUnCom>'+price+'</vUnCom><vProd>'+total+'</vProd>'+extra+'</prod></det>';
+   const xml='<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe>'+line(1,'Açaí','UN','3.0000','12.0000000000','36.00')+line(2,'Guaraná','CX','2','28','56.00')+line(3,'Chocolate','UN','1','20','20.00','<vDesc>2.00</vDesc>')+line(4,'Produto desconhecido','UN','1','2','2.00')+'</infNFe></NFe></nfeProc>';
+   await page.locator('#purchaseXml').setInputFiles({name:'nota-ficticia.xml',mimeType:'application/xml',buffer:Buffer.from(xml)});
+   await checkVisible(page,'purchaseImportReview');
+   assert.match(await page.locator('#purchaseImportSummary').innerText(),/4 item.*1 disponível/);
+   assert.equal(await page.locator('#purchaseImportRows input:checked').count(),1);
+   assert.match(await page.locator('#purchaseImportRows').innerText(),/Unidade da nota diferente/);
+   assert.match(await page.locator('#purchaseImportRows').innerText(),/conferência manual/);
+   assert.match(await page.locator('#purchaseImportRows').innerText(),/Produto não localizado/);
+   assert.equal(actions.includes('shopping'),false);
+   await page.locator('#purchaseImportAdd').click();await checkVisible(page,'purchasePanel');await checkHidden(page,'purchaseImportReview');
+   assert.match(await page.locator('#purchaseSummary').innerText(),/1 produto.*36,00/);assert.equal(actions.includes('shopping'),false);
+   page.once('dialog',d=>d.accept());await page.locator('#purchaseClear').click();await page.locator('#purchasePanel').waitFor({state:'hidden'});
+   await page.locator('#purchaseXml').setInputFiles({name:'invalida.xml',mimeType:'application/xml',buffer:Buffer.from('<!DOCTYPE NFe [<!ENTITY x SYSTEM "file:///invalid">]><NFe/>')});
+   await page.locator('#status').filter({hasText:'XML muito grande ou não permitido'}).waitFor();await checkHidden(page,'purchaseImportReview');
+   await checkWidth(page);
    await page.locator('#openEntry').click();await page.locator('#entryProduct').selectOption('p1');
    await page.locator('#entryQty').fill('3');await page.locator('#entryPrice').fill('12');
    await page.locator('#addPurchase').click();await checkVisible(page,'purchasePanel');await checkHidden(page,'entryPanel');
@@ -211,7 +228,7 @@ async function scenario({width,height,role,operations}){
    await page.locator('#retentionPreview').click();await checkVisible(page,'retentionResult');assert.match(await page.locator('#retentionStatus').innerText(),/Nenhum arquivo excluído/);assert.match(await page.locator('#retentionResult').innerText(),/Candidatas à revisão\s*3/);await checkWidth(page);
    assert.equal(await page.locator('#navBackup').getAttribute('aria-current'),'page');
   }else{
-   await openActions(page);await checkHidden(page,'navBackup');await checkHidden(page,'navUsers');await checkHidden(page,'navExport');await checkVisible(page,'navPreferences');await checkHidden(page,'exportBody');await checkHidden(page,'navFinance');await checkHidden(page,'navShopping');await checkHidden(page,'stockAlertShopping');await checkHidden(page,'shoppingBody');await checkHidden(page,'financeBody');assert.equal(actions.includes('reports'),false);await checkHidden(page,'newProduct');await checkHidden(page,'openEntry');await checkHidden(page,'purchasePanel');assert.equal(await page.locator('#catalog .item').getByRole('button',{name:'Registrar entrada',exact:true}).count(),0);
+   await openActions(page);await checkHidden(page,'navBackup');await checkHidden(page,'navUsers');await checkHidden(page,'navExport');await checkVisible(page,'navPreferences');await checkHidden(page,'exportBody');await checkHidden(page,'navFinance');await checkHidden(page,'navShopping');await checkHidden(page,'stockAlertShopping');await checkHidden(page,'shoppingBody');await checkHidden(page,'financeBody');assert.equal(actions.includes('reports'),false);await checkHidden(page,'newProduct');await checkHidden(page,'openEntry');await checkHidden(page,'purchasePanel');await checkHidden(page,'purchaseImport');await checkHidden(page,'purchaseImportReview');assert.equal(await page.locator('#catalog .item').getByRole('button',{name:'Registrar entrada',exact:true}).count(),0);
    assert.equal(await page.locator('#catalog .item').getByText('Valor:',{exact:false}).count(),0);
    if(operations!=='enabled')assert.equal(await page.getByRole('button',{name:'Adicionar retirada'}).count(),0);
   }
