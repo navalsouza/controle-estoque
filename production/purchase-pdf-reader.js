@@ -22,7 +22,9 @@ async function extract(buffer){
     const viewport=page.getViewport({scale}),canvas=document.createElement('canvas');
     canvas.width=Math.max(1,Math.ceil(viewport.width));canvas.height=Math.max(1,Math.ceil(viewport.height));
     const canvasContext=canvas.getContext('2d',{alpha:false});
-    await page.render({canvas,canvasContext,viewport,background:'white'}).promise;
+    // Hidden frames may not receive animation frames. Print intent uses a non-visual scheduler.
+    const render=page.render({canvas,canvasContext,viewport,background:'white',intent:'print',annotationMode:lib.AnnotationMode.DISABLE});
+    let timeout;try{await Promise.race([render.promise,new Promise((_,reject)=>{timeout=setTimeout(()=>{render.cancel();reject(Error('Tempo limite ao renderizar página '+p+'.'));},25000)})])}finally{clearTimeout(timeout)}
     const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Não foi possível renderizar a página.')),'image/png'));
     const image=await blob.arrayBuffer();scanBytes+=image.byteLength;
     if(image.byteLength>10*1024*1024||scanBytes>20*1024*1024)throw Error('Páginas digitalizadas muito grandes. Divida o documento.');
