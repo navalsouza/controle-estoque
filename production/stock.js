@@ -140,9 +140,9 @@ function clearPurchaseImport(){
  $('purchasePdfReview').hidden=true;$('purchasePdfText').textContent='';$('purchasePdfMatches').replaceChildren();$('purchasePdfStatus').textContent='';
  purchaseImportGeneration++;purchaseImportBusy=false;purchaseImportLines=[];$('purchaseXml').value='';$('purchaseImportReview').hidden=true;$('purchaseImportRows').replaceChildren();$('purchaseImportSummary').textContent='';$('purchaseImportAdd').disabled=true;
 }
-function showPurchaseImport(lines){
- const N=globalThis.EstoquePurchaseNfe,ledger=N.readLedger(local()),cartRefs=new Set([...purchaseCart.values()].map(x=>x.invoiceRef).filter(Boolean));
- const rows=lines.map(line=>{const m=N.match(line,products);return {line,productId:m.product?.id||null,reason:m.reason,selected:false}});
+function showPurchaseImport(lines,selections=null){
+ const N=globalThis.EstoquePurchaseNfe,ledger=N.readLedger(local()),aliases=N.readAliases(local(),prefKey),cartRefs=new Set([...purchaseCart.values()].map(x=>x.invoiceRef).filter(Boolean));
+ const rows=lines.map(line=>{const m=N.match(line,products,aliases);return {line,productId:m.product?.id||null,reason:m.reason,canLearn:m.canLearn,learned:m.learned,selected:false}});
  const counts=new Map();for(const row of rows)if(row.productId)counts.set(row.productId,(counts.get(row.productId)||0)+1);
  purchaseImportLines=rows;
  const target=$('purchaseImportRows');target.replaceChildren();
@@ -151,10 +151,30 @@ function showPurchaseImport(lines){
   if(row.productId&&counts.get(row.productId)>1){reason='Produto repetido na nota; confira manualmente';row.productId=null}
   if(row.productId&&purchaseCart.has(row.productId)){reason='Produto já está no carrinho; confira manualmente';row.productId=null}
   if(line.review){reason='Quantidade, custo ou ajustes da nota exigem conferência manual';row.productId=null}if(ledger[line.ref]){reason=ledger[line.ref].state==='confirmed'?'Item já registrado neste navegador':'Envio anterior pendente ou incerto neste navegador; confira o histórico';row.productId=null}else if(cartRefs.has(line.ref)){reason='Item da nota já está no carrinho';row.productId=null}
-  row.selected=!!row.productId;
+  row.selected=!!row.productId&&(!selections||!selections.has(line.ref)||selections.get(line.ref));
   const choice=el('label'),check=el('input');check.type='checkbox';check.checked=row.selected;check.disabled=!row.productId;choice.append(check,el('span',line.name+' · '+line.rawQuantity+' '+line.unit));
   const p=products.find(p=>p.id===row.productId);box.append(choice,el('p','Valor unitário informado: R$ '+line.rawPrice+' · Total do item: R$ '+line.rawTotal),el('small',p?'Cadastro: '+p.name+' · '+reason:reason));
   check.onchange=()=>{row.selected=check.checked;renderPurchaseCart()};
+  const canAssociate=admin()&&prefKey&&!line.review&&!ledger[line.ref]&&!cartRefs.has(line.ref)&&row.canLearn;
+  if(canAssociate){
+   const options=products.filter(p=>N.compatible(line,p)&&!purchaseCart.has(p.id)&&!counts.has(p.id));
+   if(options.length){
+    const label=el('label','Associar a um produto existente'),select=el('select'),save=el('button','Memorizar associação','secondary');
+    select.append(new Option('Selecione o produto',''));for(const p of options)select.append(new Option(p.name+' · '+p.unit,p.id));label.append(select);save.disabled=true;select.onchange=()=>{save.disabled=!select.value};
+    save.onclick=()=>{if(!admin()||!canEntry()||pending||busy||purchaseImportBusy||$('purchaseImportReview').hidden)return;try{
+     const p=products.find(x=>x.id===select.value);if(!p||!options.some(x=>x.id===p.id)||purchaseCart.has(p.id))throw Error('Produto indisponível.');
+     if(!confirm('Associar "'+line.name+'" a "'+p.name+'" para futuras notas deste fornecedor, neste navegador?'))return;
+     N.saveAlias(local(),prefKey,line,p,products);const choices=new Map(purchaseImportLines.map(x=>[x.line.ref,x.selected]));choices.set(line.ref,true);showPurchaseImport(lines,choices);
+    }catch(e){status(e.message)}};
+    box.append(label,save);
+   }
+  }
+  if(admin()&&row.learned&&!ledger[line.ref]&&!cartRefs.has(line.ref)){
+   const forget=el('button','Remover associação','secondary');
+   forget.onclick=()=>{if(!admin()||!canEntry()||pending||busy||purchaseImportBusy||$('purchaseImportReview').hidden)return;try{
+    N.removeAlias(local(),prefKey,line.aliasRef);showPurchaseImport(lines,new Map(purchaseImportLines.map(x=>[x.line.ref,x.selected])));
+   }catch(e){status(e.message)}};box.append(forget);
+  }
   target.append(box);
  }
  $('purchaseImportSummary').textContent=rows.length+' item(ns) lido(s) · '+rows.filter(x=>x.productId).length+' disponível(is) para adicionar.';
@@ -204,7 +224,7 @@ $('purchaseXml').onchange=async()=>{
   if(file.size>2*1024*1024)throw Error('XML maior que 2 MB.');
   const raw=await file.text();
   if(n!==epoch||g!==purchaseImportGeneration||!canEntry()||pending||busy||$('stockPanel').hidden)return;
-  const N=globalThis.EstoquePurchaseNfe,lines=N.parse(raw);for(const line of lines){line.ref=await N.reference(line);delete line.noteKey}if(n!==epoch||g!==purchaseImportGeneration||!canEntry()||pending||busy||$('stockPanel').hidden)return;showPurchaseImport(lines);
+  const N=globalThis.EstoquePurchaseNfe,lines=N.parse(raw);for(const line of lines){line.ref=await N.reference(line);line.aliasRef=await N.aliasReference(line);delete line.noteKey}if(n!==epoch||g!==purchaseImportGeneration||!canEntry()||pending||busy||$('stockPanel').hidden)return;showPurchaseImport(lines);
  }catch(e){if(n===epoch&&g===purchaseImportGeneration)status('Nota não importada: '+e.message)}
  finally{if(n===epoch&&g===purchaseImportGeneration){purchaseImportBusy=false;renderPurchaseCart()}}
 };
@@ -214,7 +234,7 @@ $('purchaseImportAdd').onclick=()=>{
   const rows=purchaseImportLines.filter(x=>x.selected&&x.productId),staged=new Map(),ledger=globalThis.EstoquePurchaseNfe.readLedger(local()),cartRefs=new Set([...purchaseCart.values()].map(x=>x.invoiceRef).filter(Boolean));
   if(!rows.length)throw Error('Selecione ao menos um item.');
   for(const row of rows){
-   const l=row.line,m=globalThis.EstoquePurchaseNfe.match(l,products),p=m.product;
+   const l=row.line,m=globalThis.EstoquePurchaseNfe.match(l,products,globalThis.EstoquePurchaseNfe.readAliases(local(),prefKey)),p=m.product;
    if(!p||p.id!==row.productId||l.review||ledger[l.ref]||cartRefs.has(l.ref)||purchaseCart.has(p.id)||staged.has(p.id)||!Number.isSafeInteger(p.quantity+l.quantity))throw Error('Produto ou custo alterado. Confira a nota novamente.');
    staged.set(p.id,{productId:p.id,quantity:l.quantity,unitCents:l.unitCents,unit:p.unit,invoiceRef:l.ref});cartRefs.add(l.ref);
   }
