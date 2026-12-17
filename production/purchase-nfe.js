@@ -29,13 +29,46 @@ function parse(xml){
   return {noteKey:noteId.slice(3),index,name,unit,barcode:/^\d{8,14}$/.test(barcode)?barcode:'',rawQuantity,rawPrice,rawTotal,quantity,unitCents,total,review:extras||!exact};
  });
 }
-function match(line,products){
+function compatible(line,p){
+ return !!p?.active&&normalize(p.unit)===normalize(line.unit)&&(!line.barcode||!String(p.barcode||'').trim()||String(p.barcode).trim()===line.barcode);
+}
+function match(line,products,aliases={}){
  const active=products.filter(p=>p.active);
  const code=line.barcode?active.filter(p=>String(p.barcode||'').trim()===line.barcode):[];
  const hits=code.length?code:active.filter(p=>normalize(p.name)===normalize(line.name)&&(!line.barcode||!String(p.barcode||'').trim()));
- if(hits.length!==1)return {product:null,reason:hits.length?'Mais de um cadastro correspondente':'Produto não localizado'};
- const p=hits[0];if(normalize(p.unit)!==normalize(line.unit))return {product:null,reason:'Unidade da nota diferente do cadastro'};
- return {product:p,reason:code.length?'Código de barras':'Nome exato'};
+ if(hits.length>1)return {product:null,reason:'Mais de um cadastro correspondente'};
+ if(hits.length===1){
+  const p=hits[0];if(!compatible(line,p))return {product:null,reason:'Unidade da nota diferente do cadastro'};
+  return {product:p,reason:code.length?'Código de barras':'Nome exato'};
+ }
+ const learned=line.aliasRef&&aliases[line.aliasRef],p=active.find(p=>p.id===learned);
+ if(learned&&compatible(line,p))return {product:p,reason:'Associação aprendida',learned:true};
+ return {product:null,reason:'Produto não localizado',canLearn:true};
+}
+async function aliasReference(line){
+ if(!/^\d{44}$/.test(line.noteKey)||!root.crypto?.subtle)throw Error('Identificador da nota indisponível.');
+ const supplier=line.noteKey.slice(6,20);
+ const bytes=await root.crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['estoque-nfe-alias-v1',supplier,normalize(line.name),normalize(line.unit),line.barcode])));
+ return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+}
+function aliasStorageKey(accountKey){
+ return typeof accountKey==='string'&&/^estoque\.production\.preferences\.v1\.[a-f0-9]{64}$/.test(accountKey)?'estoque.production.nfe-aliases.v1.'+accountKey.slice(-64):null;
+}
+function readAliases(storage,accountKey){
+ const key=aliasStorageKey(accountKey);if(!key||!storage)return {};
+ try{const value=JSON.parse(storage.getItem(key));if(!value||typeof value!=='object'||Array.isArray(value))return {};
+ return Object.fromEntries(Object.entries(value).filter(([k,v])=>validRef(k)&&typeof v==='string'&&v.length>0&&v.length<=120).slice(0,1000))}catch{return {}}
+}
+function saveAlias(storage,accountKey,line,product,products){
+ const key=aliasStorageKey(accountKey),m=match(line,products);
+ if(!key||!storage||!validRef(line.aliasRef)||!m.canLearn||!products.includes(product)||!compatible(line,product))throw Error('Associação indisponível ou incompatível.');
+ const aliases=readAliases(storage,accountKey);
+ if(!Object.hasOwn(aliases,line.aliasRef)&&Object.keys(aliases).length>=1000)throw Error('Limite local de associações atingido.');
+ aliases[line.aliasRef]=product.id;storage.setItem(key,JSON.stringify(aliases));
+}
+function removeAlias(storage,accountKey,ref){
+ const key=aliasStorageKey(accountKey);if(!key||!storage||!validRef(ref))throw Error('Associação indisponível.');
+ const aliases=readAliases(storage,accountKey);delete aliases[ref];storage.setItem(key,JSON.stringify(aliases));
 }
 const ledgerKey='estoque.production.nfe-item-markers.v1';
 const validRef=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
@@ -64,5 +97,5 @@ function confirmRefs(storage,refs,requestId){
  for(const ref of refs)ledger[ref].state='confirmed';
  storage.setItem(ledgerKey,JSON.stringify(ledger));
 }
-root.EstoquePurchaseNfe={parse,match,reference,readLedger,reserve,confirmRefs};
+root.EstoquePurchaseNfe={parse,match,compatible,aliasReference,readAliases,saveAlias,removeAlias,reference,readLedger,reserve,confirmRefs};
 })(globalThis);
