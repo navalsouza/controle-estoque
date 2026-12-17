@@ -85,6 +85,9 @@ jobs:
         run: node tests/production-browser-regression.mjs
       - name: Validar instalação PWA e isolamento offline
         run: node tests/production-pwa-regression.mjs
+      - name: Validar OCR real em imagem sintética isolada
+        timeout-minutes: 4
+        run: node tests/production-ocr-real.mjs
       - name: Guardar capturas dos testes visuais
         if: always()
         uses: actions/upload-artifact@v4
