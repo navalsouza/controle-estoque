@@ -52,6 +52,7 @@ async function scenario({width,height,role,operations}){
     if(action==='pushSubscribe'&&pushEnabled){assert.equal(input.consent,true);assert.equal(input.publicKey,publicKey);const id=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(input.endpoint))).toString('hex');const device={id,label:input.label,createdAt:Date.now(),expiresAt:Date.now()+2592000000};pushDevices=[device];data.pushSubscribe={...device,deliveryEnabled:false}}
     if(action==='pushRevoke'){pushDevices=pushDevices.filter(x=>x.id!==input.id);data.pushRevoke={ok:true}}
    }
+   if(action==='shopping'&&role==='admin'&&operations==='enabled'){assert.deepEqual(input.items,[{productId:'p1',quantity:4000,unitCents:1200},{productId:'p2',quantity:2000,unitCents:2800}]);assert.ok(input.requestId);data.shopping={ok:true,revision:1};}
    if(!Object.hasOwn(data,action)){unexpected.push(action);return route.fulfill({status:403,headers,json:{error:'Operação bloqueada no teste'}})}
    return route.fulfill({headers,json:data[action]});
   }
@@ -185,11 +186,32 @@ async function scenario({width,height,role,operations}){
    await page.locator('#closeEntry').click();await page.locator('#search').fill('');
    assert.equal(actions.includes('manualEntry'),false,'abrir formulário não grava estoque');
    assert.equal(await page.locator('#catalog .item').getByRole('button',{name:'Registrar entrada',exact:true}).count(),3);
+   await page.locator('#openEntry').click();await page.locator('#entryProduct').selectOption('p1');
+   await page.locator('#entryQty').fill('3');await page.locator('#entryPrice').fill('12');
+   await page.locator('#addPurchase').click();await checkVisible(page,'purchasePanel');await checkHidden(page,'entryPanel');
+   assert.match(await page.locator('#purchaseSummary').innerText(),/1 produto.*36,00/);
+   await page.locator('#openEntry').click();await page.locator('#entryProduct').selectOption('p2');
+   await page.locator('#entryQty').fill('2');await page.locator('#entryPrice').fill('28');
+   assert.equal(await page.locator('#saveEntry').isDisabled(),true);
+   await page.locator('#addPurchase').click();assert.match(await page.locator('#purchaseSummary').innerText(),/2 produto.*92,00/);
+   await page.locator('#purchaseRows').getByRole('button',{name:'Editar compra'}).first().click();
+   assert.equal(await page.locator('#entryProduct').inputValue(),'p1');
+   assert.equal(await page.locator('#entryQty').inputValue(),'3');
+   await page.locator('#entryQty').fill('4');await page.locator('#addPurchase').click();
+   assert.match(await page.locator('#purchaseSummary').innerText(),/2 produto.*104,00/);
+   assert.equal(actions.includes('shopping'),false,'montar a compra não grava estoque');
+   await checkWidth(page);
+   page.once('dialog',d=>d.dismiss());await page.locator('#purchaseConfirm').click();
+   assert.equal(actions.includes('shopping'),false,'cancelar confirmação não grava');
+   assert.match(await page.locator('#purchaseSummary').innerText(),/104,00/);
+   page.once('dialog',d=>d.accept());await page.locator('#purchaseConfirm').click();
+   await page.locator('#status').filter({hasText:'Operação confirmada pelo servidor.'}).waitFor();
+   await page.locator('#purchasePanel').waitFor({state:'hidden'});assert.equal(actions.filter(a=>a==='shopping').length,1);
    await openActions(page);await page.locator('#navBackup').click();await checkVisible(page,'backupPanel');await checkWidth(page);
    await page.locator('#retentionPreview').click();await checkVisible(page,'retentionResult');assert.match(await page.locator('#retentionStatus').innerText(),/Nenhum arquivo excluído/);assert.match(await page.locator('#retentionResult').innerText(),/Candidatas à revisão\s*3/);await checkWidth(page);
    assert.equal(await page.locator('#navBackup').getAttribute('aria-current'),'page');
   }else{
-   await openActions(page);await checkHidden(page,'navBackup');await checkHidden(page,'navUsers');await checkHidden(page,'navExport');await checkVisible(page,'navPreferences');await checkHidden(page,'exportBody');await checkHidden(page,'navFinance');await checkHidden(page,'navShopping');await checkHidden(page,'stockAlertShopping');await checkHidden(page,'shoppingBody');await checkHidden(page,'financeBody');assert.equal(actions.includes('reports'),false);await checkHidden(page,'newProduct');await checkHidden(page,'openEntry');assert.equal(await page.locator('#catalog .item').getByRole('button',{name:'Registrar entrada',exact:true}).count(),0);
+   await openActions(page);await checkHidden(page,'navBackup');await checkHidden(page,'navUsers');await checkHidden(page,'navExport');await checkVisible(page,'navPreferences');await checkHidden(page,'exportBody');await checkHidden(page,'navFinance');await checkHidden(page,'navShopping');await checkHidden(page,'stockAlertShopping');await checkHidden(page,'shoppingBody');await checkHidden(page,'financeBody');assert.equal(actions.includes('reports'),false);await checkHidden(page,'newProduct');await checkHidden(page,'openEntry');await checkHidden(page,'purchasePanel');assert.equal(await page.locator('#catalog .item').getByRole('button',{name:'Registrar entrada',exact:true}).count(),0);
    assert.equal(await page.locator('#catalog .item').getByText('Valor:',{exact:false}).count(),0);
    if(operations!=='enabled')assert.equal(await page.getByRole('button',{name:'Adicionar retirada'}).count(),0);
   }
