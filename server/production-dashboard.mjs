@@ -302,11 +302,11 @@ function create({verifySession,store,today,engine=root.EstoqueFIFO,includeLegacy
    }
    check(commands.length,'Operação não implementada.');const existing=commands.map(c=>state.events.find(e=>e.id===c.id));
    if(['withdrawBatch','shopping'].includes(action)&&existing.some(Boolean))check(!state.events.some(e=>e.id===id+'-'+commands.length),'Repetição com quantidade de itens diferente.');
-   if(existing.some(Boolean)){check(existing.every((e,i)=>e&&JSON.stringify(e)===JSON.stringify({...commands[i],date:e.date})),'Repetição com dados diferentes.');return {ok:true,replayed:true}}
+   if(existing.some(Boolean)){check(existing.every((e,i)=>e&&JSON.stringify(e)===JSON.stringify({...commands[i],date:e.date})),'Repetição com dados diferentes.');return {ok:true,replayed:true,...(commands.some(c=>c.invoiceRef)?{invoiceProtection:1}:{})}}
    if(action==='productEdit')check(Number.isSafeInteger(input.expectedRevision)&&input.expectedRevision===current.revision,'Cadastro desatualizado. Atualize antes de salvar.');
    let next=state;for(const c of commands)next=engine.apply(next,c);
    if(!await store.commit({subject:user.subject,profileRevision:current.profileRevision??null,expectedRevision:current.revision,next,authorizedUser:user,action})){const error=Error('Conflito de versão ou alteração de permissão. Atualize e confira antes de repetir.');error.code='STATE_CONFLICT';throw error}
-   return {ok:true,revision:current.revision+1};
+   return {ok:true,revision:current.revision+1,...(commands.some(c=>c.invoiceRef)?{invoiceProtection:1}:{})};
   })
  }
  return {execute};
