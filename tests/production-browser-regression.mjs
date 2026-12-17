@@ -18,7 +18,7 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const origin='http://127.0.0.1:'+server.address().port;
 const browser=await chromium.launch({headless:true});
 const products=[
- {id:'p1',name:'Açaí',category:'AÇAÍ',unit:'un',quantity:2000,min:4000,ideal:12000,cost:2400,active:true,barcode:'123'},
+ {id:'p1',name:'Açaí',category:'AÇAÍ',unit:'un',quantity:2000,min:4000,ideal:12000,cost:2400,active:true,barcode:'123',lastPurchase:{unitCents:1200,date:'2026-09-01',source:'current'}},
  {id:'p2',name:'Guaraná',category:'AÇAÍ',unit:'un',quantity:20000,min:8000,ideal:50000,cost:56000,active:true,barcode:'456'},
  {id:'p3',name:'Chocolate',category:'COBERTURA',unit:'un',quantity:0,min:2000,ideal:8000,cost:0,active:true,barcode:'789'},
  {id:'p4',name:'Morango',category:'COBERTURA',unit:'un',quantity:10000,min:2000,ideal:8000,cost:15000,active:false,barcode:'987'}
@@ -162,6 +162,13 @@ async function scenario({width,height,role,operations}){
    await checkVisible(page,'entryPanel');assert.equal(await page.locator('#entryProduct').inputValue(),'p1');
    assert.match(await page.locator('#entryContext').innerText(),/Açaí.*Saldo atual: 2 un/);
    assert.equal(await page.locator('#saveEntry').isDisabled(),true);
+   await checkVisible(page,'entrySuggestQty');assert.match(await page.locator('#entrySuggestQty').innerText(),/10 un/);
+   await checkVisible(page,'entrySuggestPrice');assert.match(await page.locator('#entrySuggestPrice').innerText(),/12,00.*01\/09\/2026/);
+   assert.equal(await page.locator('#entryQty').inputValue(),'');assert.equal(await page.locator('#entryPrice').inputValue(),'');
+   await page.locator('#entrySuggestQty').click();assert.equal(await page.locator('#entryQty').inputValue(),'10');
+   await page.locator('#entrySuggestPrice').click();assert.equal(await page.locator('#entryPrice').inputValue(),'12');
+   assert.match(await page.locator('#entryPreview').innerText(),/120,00.*Novo saldo estimado: 12 un/);
+   assert.equal(actions.includes('manualEntry'),false);
    await page.locator('#entryQty').fill('3');await page.locator('#entryPrice').fill('12');
    assert.match(await page.locator('#entryPreview').innerText(),/36,00.*Novo saldo estimado: 5 un/);
    assert.equal(await page.locator('#saveEntry').isDisabled(),false);
@@ -174,7 +181,7 @@ async function scenario({width,height,role,operations}){
    assert.equal(await page.locator('#entryQty').inputValue(),'3');assert.equal(await page.locator('#entryPrice').inputValue(),'12');
    await page.locator('#entryProduct').selectOption('p2');
    assert.equal(await page.locator('#entryQty').inputValue(),'');assert.equal(await page.locator('#entryPrice').inputValue(),'');
-   assert.match(await page.locator('#entryContext').innerText(),/Guaraná/);assert.equal(await page.locator('#entryPreview').innerText(),'');assert.equal(await page.locator('#saveEntry').isDisabled(),true);
+   assert.match(await page.locator('#entryContext').innerText(),/Guaraná/);await checkHidden(page,'entrySuggestPrice');assert.match(await page.locator('#entrySuggestQty').innerText(),/30 un/);assert.equal(await page.locator('#entryPreview').innerText(),'');assert.equal(await page.locator('#saveEntry').isDisabled(),true);
    await page.locator('#closeEntry').click();await page.locator('#search').fill('');
    assert.equal(actions.includes('manualEntry'),false,'abrir formulário não grava estoque');
    assert.equal(await page.locator('#catalog .item').getByRole('button',{name:'Registrar entrada',exact:true}).count(),3);
