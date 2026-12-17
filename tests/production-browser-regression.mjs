@@ -190,9 +190,12 @@ async function scenario({width,height,role,operations}){
    await checkVisible(page,'purchaseImport');
    await page.locator('#purchaseXml').setInputFiles({name:'nota.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\nmock')});
    await checkVisible(page,'purchasePdfReview');assert.match(await page.locator('#purchasePdfStatus').innerText(),/2 possível/);
-   assert.equal(await page.locator('#purchasePdfMatches button').count(),2);
-   await page.locator('#purchasePdfMatches .note').filter({hasText:'Açaí'}).getByRole('button').click();
+   assert.equal(await page.locator('#purchasePdfMatches').getByRole('button',{name:'Conferir e adicionar produto'}).count(),2);assert.equal(await page.locator('#purchasePdfMatches').getByRole('button',{name:'Usar valores sugeridos'}).count(),2);
+   await page.locator('#purchasePdfMatches .note').filter({hasText:'Açaí'}).getByRole('button',{name:'Conferir e adicionar produto'}).click();
    await checkVisible(page,'entryPanel');assert.equal(await page.locator('#entryProduct').inputValue(),'p1');assert.equal(await page.locator('#entryQty').inputValue(),'');assert.equal(await page.locator('#entryPrice').inputValue(),'');
+   await page.locator('#closeEntry').click();
+   await page.locator('#purchasePdfMatches .note').filter({hasText:'Açaí'}).getByRole('button',{name:'Usar valores sugeridos'}).click();
+   assert.equal(await page.locator('#entryQty').inputValue(),'3');assert.equal(await page.locator('#entryPrice').inputValue(),'12');assert.match(await page.locator('#entryPreview').innerText(),/36,00/);
    await page.locator('#closeEntry').click();await page.locator('#purchasePdfClose').click();await checkHidden(page,'purchasePdfReview');assert.equal(actions.includes('shopping'),false);
    const line=(i,name,unit,q,price,total,extra='',barcode='SEM GTIN')=>'<det nItem="'+i+'"><prod><xProd>'+name+'</xProd><cEAN>'+barcode+'</cEAN><uCom>'+unit+'</uCom><qCom>'+q+'</qCom><vUnCom>'+price+'</vUnCom><vProd>'+total+'</vProd>'+extra+'</prod></det>';
    const xml='<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe Id="NFe11111111111111111111111111111111111111111111">'+line(1,'Açaí','UN','3.0000','12.0000000000','36.00')+line(2,'Guaraná','CX','2','28','56.00')+line(3,'Chocolate','UN','1','20','20.00','<vDesc>2.00</vDesc>')+line(4,'Produto desconhecido','UN','1','2','2.00')+'</infNFe></NFe></nfeProc>';
