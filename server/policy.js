@@ -4,7 +4,7 @@
  */
 (function(root){'use strict';
 const check=(v,m)=>{if(!v)throw Error(m)},flags=['estoque','historico','compras','relatorios'];
-const actions=Object.freeze({home:'active',stock:'estoque',history:'historico',reports:'relatorios',withdraw:'estoque',withdrawBatch:'estoque',shopping:'compras',manualEntry:'admin',productEdit:'admin',productStatus:'admin',settle:'admin',users:'admin',backup:'admin',reconcile:'admin',ownReimbursements:'own'});
+const actions=Object.freeze({home:'active',stock:'estoque',history:'historico',reports:'relatorios',withdraw:'estoque',withdrawBatch:'estoque',shopping:'compras',invoiceAlias:'admin',manualEntry:'admin',productEdit:'admin',productStatus:'admin',settle:'admin',users:'admin',backup:'admin',reconcile:'admin',ownReimbursements:'own'});
 function normalize(row){
  check(row&&typeof row.subject==='string'&&row.subject.length>0&&typeof row.username==='string'&&row.username.length>0,'Usuário inválido.');
  check(['admin','usuario'].includes(row.role)&&typeof row.active==='boolean','Perfil inválido.');
