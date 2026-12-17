@@ -190,6 +190,15 @@ async function scenario({width,height,role,operations}){
    await checkVisible(page,'purchaseImport');
    await page.locator('#purchaseXml').setInputFiles({name:'nota.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\nmock')});
    await checkVisible(page,'purchasePdfReview');assert.match(await page.locator('#purchasePdfStatus').innerText(),/2 possível/);
+   const pdfCases=await page.evaluate(()=>{const C=globalThis.EstoquePurchasePdf,products=[{id:'a',name:'Açaí',unit:'un',active:true}];return [
+ C.candidates(['Açaí 3 UN 12,00 36,00'],products)[0].proposal,
+ C.candidates(['Açaí 3 UN 12,00 35,00'],products)[0].proposal,
+ C.candidates(['Açaí 3 CX 12,00 36,00'],products)[0].proposal,
+ C.candidates(['Açaí 3 UN 12,00 36,00','Açaí 1 UN 12,00 12,00'],products)[0].proposal,
+ C.candidates(['Açaí 0,125 UN 0,12 0,02'],products)[0].proposal
+ ];});
+   assert.deepEqual(pdfCases,[{quantity:3000,unitCents:1200,total:3600},null,null,null,{quantity:125,unitCents:12,total:2}]);
+
    assert.equal(await page.locator('#purchasePdfMatches').getByRole('button',{name:'Conferir e adicionar produto'}).count(),2);assert.equal(await page.locator('#purchasePdfMatches').getByRole('button',{name:'Usar valores sugeridos'}).count(),2);
    await page.locator('#purchasePdfMatches .note').filter({hasText:'Açaí'}).getByRole('button',{name:'Conferir e adicionar produto'}).click();
    await checkVisible(page,'entryPanel');assert.equal(await page.locator('#entryProduct').inputValue(),'p1');assert.equal(await page.locator('#entryQty').inputValue(),'');assert.equal(await page.locator('#entryPrice').inputValue(),'');
