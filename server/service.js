@@ -30,7 +30,7 @@ function create({verifySession,store,today,engine=root.EstoqueFIFO,includeLegacy
    const current=await store.read();check(current&&Number.isSafeInteger(current.revision),'Estoque não inicializado.');
    const state=current.state,r=engine.replay(state),admin=user.role==='admin';
    if(action==='home')return {user:{name:user.username,role:user.role,permissions:user.permissions},activeProducts:r.products.filter(x=>x.active).length};
-   if(action==='stock')return {products:listProducts(r,admin,state),...(admin?{revision:current.revision}:{})};
+   if(action==='stock')return {products:listProducts(r,admin,state),...(admin?{revision:current.revision}:{}),...(input.invoiceProtection===true?{invoiceProtection:1}:{})};
    if(action==='history'){
     const period=input.month;check(typeof period==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(period),'Competência inválida.');
     const legacy=state.archive.raw.Movimentacoes.slice(1).filter(x=>x[0]).map(x=>({date:new Date((Math.floor(x[1])-25569)*86400000).toISOString().slice(0,10),type:x[2],productId:String(x[3]),quantity:Math.round(x[6]*1000),cost:Math.round(x[8]*100),actor:String(x[9])}));
@@ -65,7 +65,14 @@ function create({verifySession,store,today,engine=root.EstoqueFIFO,includeLegacy
    }
    if(action==='productStatus')commands=[{id,date,type:'status',productId:safeId(input.productId),active:input.active}];
    if(action==='settle')commands=[input.groupId?{id,date,type:'settleLegacyGroup',groupId:safeId(input.groupId),actor}:{id,date,type:'settle',reimbursementId:safeId(input.reimbursementId),actor}];
-   if(action==='shopping'){check(Array.isArray(input.items)&&input.items.length>0&&input.items.length<=100,'Compra inválida.');commands=input.items.map((x,i)=>({id:safeId(id+'-'+i),date,type:'entry',productId:safeId(x.productId),lotId:safeId(id+'-'+i),quantity:x.quantity,unitCents:x.unitCents,actor}))}
+   if(action==='shopping'){
+    check(Array.isArray(input.items)&&input.items.length>0&&input.items.length<=100,'Compra inválida.');
+    commands=input.items.map((x,i)=>{
+     check(x&&typeof x==='object'&&!Array.isArray(x),'Item inválido.');
+     if(Object.hasOwn(x,'invoiceRef'))check(typeof x.invoiceRef==='string'&&/^[a-f0-9]{64}$/.test(x.invoiceRef),'Referência de nota inválida.');
+     return {id:safeId(id+'-'+i),date,type:'entry',productId:safeId(x.productId),lotId:safeId(id+'-'+i),quantity:x.quantity,unitCents:x.unitCents,actor,...(Object.hasOwn(x,'invoiceRef')?{invoiceRef:x.invoiceRef}:{})};
+    });
+   }
    check(commands.length,'Operação não implementada.');const existing=commands.map(c=>state.events.find(e=>e.id===c.id));
    if(['withdrawBatch','shopping'].includes(action)&&existing.some(Boolean))check(!state.events.some(e=>e.id===id+'-'+commands.length),'Repetição com quantidade de itens diferente.');
    if(existing.some(Boolean)){check(existing.every((e,i)=>e&&JSON.stringify(e)===JSON.stringify({...commands[i],date:e.date})),'Repetição com dados diferentes.');return {ok:true,replayed:true}}
