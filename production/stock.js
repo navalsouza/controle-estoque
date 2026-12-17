@@ -69,6 +69,7 @@ function updateEntryContext(){
  const p=products.find(p=>p.active&&p.id===$('entryProduct').value);
  $('entryContext').textContent=p?p.name+' · Saldo atual: '+qty(p.quantity)+' '+p.unit:'Selecione o produto para registrar uma entrada.';
  $('saveEntry').disabled=true;$('addPurchase').disabled=true;$('entryPreview').textContent='';
+ $('addPurchase').textContent=p&&purchaseCart.has(p.id)?'Atualizar item da compra':'Adicionar à compra';
  const {amount,price}=entrySuggestions(p),available=!!p&&canEntry()&&!pending&&!busy;
  $('entrySuggestions').hidden=!available||(!amount&&!price);
  $('entrySuggestQty').hidden=!amount;$('entrySuggestQty').disabled=!available;
