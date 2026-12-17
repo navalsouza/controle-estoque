@@ -160,7 +160,8 @@ function showPurchaseImport(lines){
  $('purchaseImportSummary').textContent=rows.length+' item(ns) lido(s) · '+rows.filter(x=>x.productId).length+' disponível(is) para adicionar.';
  $('purchaseImportReview').hidden=false;renderPurchaseCart();$('purchaseImportReview').scrollIntoView({block:'start'});
 }
-function showPurchasePdf(lines){
+function showPurchasePdf(lines,kind='PDF'){
+ $('purchaseDocumentTitle').textContent='Conferir nota '+kind;
  const matches=globalThis.EstoquePurchasePdf.candidates(lines,products),target=$('purchasePdfMatches');
  target.replaceChildren();$('purchasePdfText').textContent=lines.join('\n');
  for(const match of matches){
@@ -186,13 +187,19 @@ $('purchaseXml').onchange=async()=>{
  if(!file||!canEntry()||busy||pending||purchaseImportBusy||$('stockPanel').hidden)return;
  clearPurchaseImport();const n=epoch,g=purchaseImportGeneration;purchaseImportBusy=true;renderPurchaseCart();
  try{
-  const signature=new TextDecoder().decode(await file.slice(0,16).arrayBuffer());
+  const bytes=new Uint8Array(await file.slice(0,16).arrayBuffer()),signature=new TextDecoder().decode(bytes);
   if(n!==epoch||g!==purchaseImportGeneration||!canEntry()||pending||busy||$('stockPanel').hidden)return;
   if(/^%PDF-\d\.\d/.test(signature)){
    status('Extraindo texto do PDF...');
    const lines=await globalThis.EstoquePurchasePdf.extract(file);
    if(n!==epoch||g!==purchaseImportGeneration||!canEntry()||pending||busy||$('stockPanel').hidden)return;
    showPurchasePdf(lines);status('PDF lido. Confira os itens antes de registrar.');return;
+  }
+  if(globalThis.EstoquePurchasePdf.imageType(bytes)){
+   status('Reconhecendo texto da foto no navegador...');
+   const lines=await globalThis.EstoquePurchasePdf.extractImage(file);
+   if(n!==epoch||g!==purchaseImportGeneration||!canEntry()||pending||busy||$('stockPanel').hidden)return;
+   showPurchasePdf(lines,'fotografada');status('Imagem lida. Confira todos os valores com o original antes de registrar.');return;
   }
   if(file.size>2*1024*1024)throw Error('XML maior que 2 MB.');
   const raw=await file.text();

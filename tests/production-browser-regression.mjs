@@ -34,6 +34,7 @@ async function scenario({width,height,role,operations}){
  page.on('pageerror',e=>errors.push(e.message));
  await context.route('**/*',async route=>{
   const req=route.request(),url=req.url();
+  if(url===origin+'/production/purchase-ocr-reader.html')return route.fulfill({contentType:'text/html; charset=utf-8',body:`<!doctype html><meta charset="utf-8"><script>parent.postMessage({type:'stock-ocr-ready'},'*');addEventListener('message',e=>{if(e.source===parent&&e.data.type==='stock-ocr-extract')parent.postMessage({type:'stock-ocr-result',id:e.data.id,lines:['Açaí 3 UN 12,00 36,00','TOTAL 36,00']},'*')})</script>`});
   if(url===origin+'/production/purchase-pdf-reader.html')return route.fulfill({contentType:'text/html; charset=utf-8',body:`<!doctype html><meta charset="utf-8"><script>parent.postMessage({type:'stock-pdf-ready'},'*');addEventListener('message',e=>{if(e.source===parent&&e.data.type==='stock-pdf-extract')parent.postMessage({type:'stock-pdf-result',id:e.data.id,lines:['Açaí 3 UN 12,00 36,00','Guaraná 2 UN 28,00 56,00','TOTAL 92,00']},'*')})</script>`});
   if(url.startsWith(origin+'/'))return route.continue();
   if(url==='https://accounts.google.com/gsi/client')return route.fulfill({contentType:'application/javascript',body:stub});
@@ -206,6 +207,15 @@ async function scenario({width,height,role,operations}){
    await page.locator('#purchasePdfMatches .note').filter({hasText:'Açaí'}).getByRole('button',{name:'Usar valores sugeridos'}).click();
    assert.equal(await page.locator('#entryQty').inputValue(),'3');assert.equal(await page.locator('#entryPrice').inputValue(),'12');assert.match(await page.locator('#entryPreview').innerText(),/36,00/);
    await page.locator('#closeEntry').click();await page.locator('#purchasePdfClose').click();await checkHidden(page,'purchasePdfReview');assert.equal(actions.includes('shopping'),false);
+   await page.locator('#purchaseXml').setInputFiles({name:'cupom-renomeado.txt',mimeType:'image/png',buffer:Buffer.from([137,80,78,71,13,10,26,10,0,0])});
+   await checkVisible(page,'purchasePdfReview');assert.match(await page.locator('#purchaseDocumentTitle').innerText(),/fotografada/);
+   assert.match(await page.locator('#purchasePdfStatus').innerText(),/1 possível/);
+   await page.locator('#purchasePdfMatches').getByRole('button',{name:'Usar valores sugeridos'}).click();
+   assert.equal(await page.locator('#entryProduct').inputValue(),'p1');assert.equal(await page.locator('#entryQty').inputValue(),'3');assert.equal(await page.locator('#entryPrice').inputValue(),'12');
+   await page.locator('#closeEntry').click();await page.locator('#purchasePdfClose').click();await checkHidden(page,'purchasePdfReview');
+   assert.equal(actions.includes('shopping'),false);
+   const types=await page.evaluate(()=>[globalThis.EstoquePurchasePdf.imageType(new Uint8Array([255,216,255])),globalThis.EstoquePurchasePdf.imageType(new Uint8Array([137,80,78,71,13,10,26,10])),globalThis.EstoquePurchasePdf.imageType(new Uint8Array([1,2,3]))]);
+   assert.deepEqual(types,['image/jpeg','image/png','']);
    const line=(i,name,unit,q,price,total,extra='',barcode='SEM GTIN')=>'<det nItem="'+i+'"><prod><xProd>'+name+'</xProd><cEAN>'+barcode+'</cEAN><uCom>'+unit+'</uCom><qCom>'+q+'</qCom><vUnCom>'+price+'</vUnCom><vProd>'+total+'</vProd>'+extra+'</prod></det>';
    const xml='<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe Id="NFe11111111111111111111111111111111111111111111">'+line(1,'Açaí','UN','3.0000','12.0000000000','36.00')+line(2,'Guaraná','CX','2','28','56.00')+line(3,'Chocolate','UN','1','20','20.00','<vDesc>2.00</vDesc>')+line(4,'Produto desconhecido','UN','1','2','2.00')+'</infNFe></NFe></nfeProc>';
    await page.locator('#purchaseXml').setInputFiles({name:'nota-ficticia.xml',mimeType:'application/xml',buffer:Buffer.from(xml)});
