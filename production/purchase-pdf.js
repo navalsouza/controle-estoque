@@ -25,7 +25,7 @@ async function extract(file){
  if(file.size>20*1024*1024)throw Error('PDF maior que 20 MB.');
  const buffer=await file.arrayBuffer();
  if(!/^%PDF-\d\.\d/.test(new TextDecoder().decode(buffer.slice(0,16))))throw Error('Arquivo não possui assinatura PDF.');
- return new Promise((resolve,reject)=>{
+ const parsed=await new Promise((resolve,reject)=>{
   const frame=document.createElement('iframe'),id=crypto.randomUUID();
   frame.setAttribute('sandbox','allow-scripts');frame.referrerPolicy='no-referrer';frame.hidden=true;
   let sent=false,finished=false,timer;
@@ -37,13 +37,24 @@ async function extract(file){
    if(e.data.error){finish(Error(String(e.data.error).slice(0,500)));return}
    const lines=e.data.lines;
    if(!Array.isArray(lines)||lines.length>50000||lines.some(x=>typeof x!=='string')||lines.reduce((n,x)=>n+x.length,0)>2000000){finish(Error('Resposta inválida do leitor.'));return}
-   if(!lines.some(x=>x.trim())){finish(Error('PDF sem texto selecionável. Use XML ou entrada manual; OCR ainda não disponível.'));return}
-   finish(null,lines);
+   const scans=e.data.scans??[];
+   if(!Array.isArray(scans)||scans.length>3||scans.some((x,i)=>!x||!Number.isInteger(x.at)||x.at<0||x.at>lines.length||!Number.isInteger(x.page)||x.page<1||(i>0&&(x.page<=scans[i-1].page||x.at<scans[i-1].at))||!(x.buffer instanceof ArrayBuffer)||x.buffer.byteLength>10*1024*1024||imageType(new Uint8Array(x.buffer.slice(0,16)))!=='image/png')||scans.reduce((n,x)=>n+x.buffer.byteLength,0)>20*1024*1024){finish(Error('Páginas digitalizadas inválidas.'));return}
+   if(!scans.length&&!lines.some(x=>x.trim())){finish(Error('PDF sem texto ou imagem legível.'));return}
+   finish(null,{lines,scans});
   }
   window.addEventListener('message',onMessage);
   timer=setTimeout(()=>finish(Error('Leitor PDF indisponível. Tente XML ou entrada manual.')),90000);
   frame.src='/production/purchase-pdf-reader.html';document.body.append(frame);
  });
+ const result=[];let cursor=0;
+ for(const scan of parsed.scans){
+  result.push(...parsed.lines.slice(cursor,scan.at));cursor=scan.at;
+  const recognized=await extractImage(new File([scan.buffer],'pagina-'+scan.page+'.png',{type:'image/png'}));
+  result.push(...recognized);
+ }
+ result.push(...parsed.lines.slice(cursor));
+ if(!result.some(x=>x.trim())||result.length>50000||result.reduce((n,x)=>n+x.length,0)>2000000)throw Error('Texto final inválido ou muito extenso.');
+ return result;
 }
 function imageType(bytes){
  if(bytes.length>=3&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255)return 'image/jpeg';
