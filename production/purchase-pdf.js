@@ -45,5 +45,33 @@ async function extract(file){
   frame.src='/production/purchase-pdf-reader.html';document.body.append(frame);
  });
 }
-root.EstoquePurchasePdf={extract,candidates};
+function imageType(bytes){
+ if(bytes.length>=3&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255)return 'image/jpeg';
+ if(bytes.length>=8&&[137,80,78,71,13,10,26,10].every((v,i)=>bytes[i]===v))return 'image/png';
+ return '';
+}
+async function extractImage(file){
+ if(file.size>10*1024*1024)throw Error('Imagem maior que 10 MB.');
+ const buffer=await file.arrayBuffer(),mime=imageType(new Uint8Array(buffer.slice(0,16)));
+ if(!mime)throw Error('Use foto JPEG ou PNG.');
+ return new Promise((resolve,reject)=>{
+  const frame=document.createElement('iframe'),id=crypto.randomUUID();
+  frame.setAttribute('sandbox','allow-scripts');frame.referrerPolicy='no-referrer';frame.hidden=true;
+  let sent=false,finished=false,timer;
+  function finish(err,lines){if(finished)return;finished=true;clearTimeout(timer);window.removeEventListener('message',onMessage);frame.remove();if(err)reject(err);else resolve(lines)}
+  function onMessage(e){
+   if(e.source!==frame.contentWindow||e.origin!=='null')return;
+   if(e.data?.type==='stock-ocr-ready'&&!sent){sent=true;try{frame.contentWindow.postMessage({type:'stock-ocr-extract',id,buffer,mime},'*',[buffer])}catch(err){finish(err)}return}
+   if(e.data?.type!=='stock-ocr-result'||e.data.id!==id||!sent)return;
+   if(e.data.error){finish(Error(String(e.data.error).slice(0,500)));return}
+   const lines=e.data.lines;
+   if(!Array.isArray(lines)||lines.length>5000||lines.some(x=>typeof x!=='string')||lines.reduce((n,x)=>n+x.length,0)>200000||!lines.some(x=>x.trim())){finish(Error('OCR sem texto válido.'));return}
+   finish(null,lines);
+  }
+  window.addEventListener('message',onMessage);
+  timer=setTimeout(()=>finish(Error('OCR indisponível ou documento muito difícil de ler. Tente uma foto mais nítida.')),120000);
+  frame.src='/production/purchase-ocr-reader.html';document.body.append(frame);
+ });
+}
+root.EstoquePurchasePdf={extract,candidates,imageType,extractImage};
 })(globalThis);
