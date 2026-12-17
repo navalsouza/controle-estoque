@@ -18,7 +18,7 @@ await context.route('**/*',async route=>{
   if(u.pathname==='/production/'+name&&files.has(name))return route.fulfill({contentType:name.endsWith('.html')?'text/html; charset=utf-8':'text/javascript; charset=utf-8',body:readFileSync(new URL('../dist/production/'+name,import.meta.url))});
  }
  const prefixes=['/npm/tesseract.js@6.0.1/dist/','/npm/tesseract.js-core@6.0.0/','/npm/@tesseract.js-data/por@1.0.0/4.0.0_best_int/'];
- if(req.method()==='GET'&&u.origin==='https://cdnjs.cloudflare.com'&&['pdf.min.mjs','pdf.worker.min.mjs','pdf.renderer.min.mjs'].some(name=>u.pathname==='/ajax/libs/pdf.js/6.5.438/'+name))return route.continue();
+ if(req.method()==='GET'&&u.origin==='https://cdn.jsdelivr.net'&&['pdf.min.mjs','pdf.worker.min.mjs','pdf.renderer.min.mjs'].some(name=>u.pathname==='/npm/pdfjs-dist@6.5.438/legacy/build/'+name))return route.continue();
  if(req.method()==='GET'&&u.origin==='https://cdn.jsdelivr.net'&&prefixes.some(p=>u.pathname.startsWith(p)))return route.continue();
  if(u.origin===origin&&u.pathname==='/favicon.ico')return route.fulfill({status:204,body:''});
  blocked.push(req.method()+' '+req.url());return route.abort();
