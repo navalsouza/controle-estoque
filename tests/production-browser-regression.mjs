@@ -26,6 +26,7 @@ const products=[
 const stub="globalThis.google={accounts:{id:{initialize(o){globalThis.__testLogin=o.callback},renderButton(e){const b=document.createElement('button');b.textContent='Entrar teste';b.onclick=()=>globalThis.__testLogin({credential:'fictional-token'});e.append(b)}}}};";
 const checkVisible=async(p,id)=>{await p.locator('#'+id).waitFor({state:'visible'});};
 const checkHidden=async(p,id)=>assert.equal(await p.locator('#'+id).isVisible(),false,id+' deveria estar oculto');
+const openActions=async(p)=>{const menu=p.locator('#stockActions');if(!(await menu.evaluate(e=>e.open)))await menu.locator('summary').click();};
 const checkWidth=async(p)=>assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Rolagem horizontal indevida');
 async function scenario({width,height,role,operations}){
  const context=await browser.newContext({viewport:{width,height},colorScheme:'light'}),page=await context.newPage(),errors=[],actions=[],unexpected=[];
@@ -101,7 +102,7 @@ async function scenario({width,height,role,operations}){
   assert.equal(await page.locator('#catalog .item').count(),2);
   await page.locator('#filter').selectOption('todos');
   if(role==='admin'&&operations==='enabled'){
-   await checkVisible(page,'navBackup');await checkVisible(page,'navUsers');
+   await checkHidden(page,'navBackup');await checkHidden(page,'navUsers');await openActions(page);await checkVisible(page,'navBackup');await checkVisible(page,'navUsers');
    await page.locator('#navFinance').click();await checkVisible(page,'financeBody');await checkWidth(page);
    assert.match(await page.locator('#financeInventory').innerText(),/734,00/);
    assert.match(await page.locator('#financeMetrics').innerText(),/200,00/);
@@ -154,7 +155,7 @@ async function scenario({width,height,role,operations}){
    await page.locator('#closeEditor').click();
    await page.locator('#openEntry').click();await checkVisible(page,'entryPanel');await checkWidth(page);
    await page.locator('#closeEntry').click();
-   await page.locator('#navBackup').click();await checkVisible(page,'backupPanel');await checkWidth(page);
+   await openActions(page);await page.locator('#navBackup').click();await checkVisible(page,'backupPanel');await checkWidth(page);
    await page.locator('#retentionPreview').click();await checkVisible(page,'retentionResult');assert.match(await page.locator('#retentionStatus').innerText(),/Nenhum arquivo excluído/);assert.match(await page.locator('#retentionResult').innerText(),/Candidatas à revisão\s*3/);await checkWidth(page);
    assert.equal(await page.locator('#navBackup').getAttribute('aria-current'),'page');
   }else{
@@ -180,7 +181,7 @@ async function scenario({width,height,role,operations}){
    assert.equal(await page.locator('#historyRows tr').count(),2);
    await page.locator('#historyFrom').fill('2026-09-03');assert.equal(await page.locator('#historyRows tr').count(),1);
    assert.match(await page.locator('#historyRows').innerText(),/legacy-id/);
-   await page.locator('#navExport').click();
+   await openActions(page);await page.locator('#navExport').click();
    await checkVisible(page,'exportPanel');
    await page.locator('#exportKind').selectOption('filtered');assert.equal(await page.locator('#exportMonth').inputValue(),'2026-09');assert.equal(await page.locator('#exportMonth').isDisabled(),true);await page.locator('#exportPrepare').click();await checkVisible(page,'exportBody');
    assert.equal(await page.locator('#exportPreview tbody tr').count(),1);assert.match(await page.locator('#exportPreview').innerText(),/legacy-id/);assert.match(await page.locator('#exportPreview').innerText(),/03\/09\/2026/);assert.match(await page.locator('#exportPreview').innerText(),/R\$.*5,00/);assert.match(await page.locator('#exportPreview').innerText(),/CONTROLE DE ESTOQUE/);
@@ -208,7 +209,7 @@ async function scenario({width,height,role,operations}){
   // Save and reload per-account UI choices, then switch account in the same browser.
   await page.getByRole('button',{name:'Entrar teste'}).click();
   await page.locator('#catalog .item').first().waitFor();
-  await page.locator('#navPreferences').click();await checkVisible(page,'preferencesPanel');
+  await openActions(page);await page.locator('#navPreferences').click();await checkVisible(page,'preferencesPanel');
   if(role==='admin'){
    await checkVisible(page,'pushPanel');
    assert.equal(actions.includes('pushConfig'),false);
@@ -244,7 +245,7 @@ async function scenario({width,height,role,operations}){
   await page.getByRole('button',{name:'Entrar teste'}).click();await page.locator('#catalog .item').first().waitFor();
   assert.equal(await page.locator('html').getAttribute('data-density'),'normal');
   assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
-  await page.locator('#navPreferences').click();await checkVisible(page,'preferencesPanel');assert.equal(await page.locator('#prefStart').inputValue(),'stock');
+  await openActions(page);await page.locator('#navPreferences').click();await checkVisible(page,'preferencesPanel');assert.equal(await page.locator('#prefStart').inputValue(),'stock');
   await page.locator('#prefReset').click();assert.match(await page.locator('#prefStatus').innerText(),/restauradas/);
   await page.locator('#logout').click();
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
