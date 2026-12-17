@@ -35,6 +35,10 @@ function metadata(c,products,productId){
 }
 function replay(s){
  check(s?.schema===1&&Array.isArray(s.events)&&s.events.length<=100000,'Estado inválido.');
+ if(Object.hasOwn(s,'invoiceAliases')){
+  const aliases=s.invoiceAliases;
+  check(aliases&&typeof aliases==='object'&&!Array.isArray(aliases)&&Object.keys(aliases).length<=1000&&Object.entries(aliases).every(([k,v])=>/^[a-f0-9]{64}$/.test(k)&&typeof v==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(v)),'Associações fiscais inválidas.');
+ }
  const base=empty(s.archive,s.cutover),products=clone(base.archive.products),lots=clone(base.archive.lots),moves=[],reimbursements=[],legacyReimbursements=historicalReimbursements(base.archive),seen=new Set(),invoiceRefs=new Set();
  const getProduct=k=>{const p=products.find(x=>x.id===k);check(p&&p.active,'Produto inexistente ou inativo.');return p};
  let previous=s.cutover;
