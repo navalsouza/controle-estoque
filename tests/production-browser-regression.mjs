@@ -159,7 +159,7 @@ async function scenario({width,height,role,operations}){
    await page.locator('#retentionPreview').click();await checkVisible(page,'retentionResult');assert.match(await page.locator('#retentionStatus').innerText(),/Nenhum arquivo excluído/);assert.match(await page.locator('#retentionResult').innerText(),/Candidatas à revisão\s*3/);await checkWidth(page);
    assert.equal(await page.locator('#navBackup').getAttribute('aria-current'),'page');
   }else{
-   await checkHidden(page,'navBackup');await checkHidden(page,'navUsers');await checkHidden(page,'navExport');await checkHidden(page,'exportBody');await checkHidden(page,'navFinance');await checkHidden(page,'navShopping');await checkHidden(page,'stockAlertShopping');await checkHidden(page,'shoppingBody');await checkHidden(page,'financeBody');assert.equal(actions.includes('reports'),false);await checkHidden(page,'newProduct');await checkHidden(page,'openEntry');
+   await openActions(page);await checkHidden(page,'navBackup');await checkHidden(page,'navUsers');await checkHidden(page,'navExport');await checkVisible(page,'navPreferences');await checkHidden(page,'exportBody');await checkHidden(page,'navFinance');await checkHidden(page,'navShopping');await checkHidden(page,'stockAlertShopping');await checkHidden(page,'shoppingBody');await checkHidden(page,'financeBody');assert.equal(actions.includes('reports'),false);await checkHidden(page,'newProduct');await checkHidden(page,'openEntry');
    assert.equal(await page.locator('#catalog .item').getByText('Valor:',{exact:false}).count(),0);
    if(operations!=='enabled')assert.equal(await page.getByRole('button',{name:'Adicionar retirada'}).count(),0);
   }
