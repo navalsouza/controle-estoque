@@ -7,6 +7,9 @@ import './service.js';
 import './d1-store.js';
 import './photo.js';
 import './backup-retention.js';
+import './web-push.js';
+import './push-devices.js';
+import './push-delivery.js';
 import '../production/recovery-format.js';
 
 const ORIGIN='https://controle-estoque-2u3.pages.dev';
@@ -91,6 +94,14 @@ async function centralRead(req,env,verify){
 export function createProduction({verifyToken,verifyCentralToken,today=day}={}){
  let identity,centralIdentity;
  return {async scheduled(controller,env){
+  if(controller.cron==='*/5 * * * *'){
+   if(!globalThis.EstoquePushDelivery.generation(env))return;
+   try{const db=await productionDB(env),result=await globalThis.EstoquePushDelivery.run({db,env});console.log('stock-push-delivery',JSON.stringify(result))}
+   catch{console.error('stock-push-delivery failed');throw Error('Falha na rotina de notificações.')}
+   return;
+  }
+  // Keep the existing hourly backup independent from push delivery.
+  if(controller.cron&&controller.cron!=='0 * * * *')return;
   try{const result=await scheduledBackup(env,controller.scheduledTime);console.log('stock-auto-backup',JSON.stringify(result));}
   catch{console.error('stock-auto-backup failed');throw Error('Falha no backup automático de produção.');}
  },async fetch(req,env){
@@ -130,6 +141,12 @@ export function createProduction({verifyToken,verifyCentralToken,today=day}={}){
     const reads=admin?['home','stock','history','reports','ownReimbursements','users','backup','photoList','photoBackup','recoveryBackup','backupRetentionPreview']:['home','stock','history','reports','ownReimbursements','photoList'];
     if(!readOnly(env)||row?.active!==1||!reads.includes(action))return json(503,{error:'Operações reais bloqueadas.'},allowed);
     // Existing service and photo authorization still enforce the individual profile.
+   }
+   if(['pushConfig','pushDevices','pushSubscribe','pushRevoke'].includes(action)){
+    if(!admin)return json(403,{error:'Acesso administrativo necessário.'},allowed);
+    const enabled=env.ENABLE_PRODUCTION_PUSH_REGISTRATION==='true';
+    const devices=globalThis.EstoquePushDevices.create({db,principal,row,enabled,deliveryGeneration:globalThis.EstoquePushDelivery.generation(env),publicKey:env.PUSH_VAPID_PUBLIC_KEY});
+    return json(200,await devices.execute(action,input),allowed);
    }
    if(action==='backupRetentionPreview'){
     if(!admin)return json(403,{error:'Acesso administrativo necessário.'},allowed);

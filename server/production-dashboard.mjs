@@ -434,6 +434,158 @@ root.EstoqueBackupRetention={plan,preview,policy};
 })(globalThis);
 
 
+// Source: server/web-push.js
+(function(root){'use strict';
+// VAPID transport foundation. No payload, no stock or account details sent to push services.
+// Called only by the scheduled, authenticated-subscription delivery pipeline.
+const hosts=new Set(['fcm.googleapis.com','updates.push.services.mozilla.com','web.push.apple.com','notify.windows.com','wns2-par02p.notify.windows.com']);
+const enc=new TextEncoder();
+const b64=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+function decode(s){
+ if(typeof s!=='string'||!s.length||!/^[A-Za-z0-9_-]+$/.test(s))throw Error('Chave VAPID inválida.');
+ const x=Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
+ if(b64(x)!==s)throw Error('Chave VAPID inválida.');
+ return x;
+}
+function endpoint(value){
+ if(typeof value!=='string'||value.length>2048)throw Error('Endpoint inválido.');
+ const url=new URL(value);
+ if(url.protocol!=='https:'||url.username||url.password||url.port||url.hash||!hosts.has(url.hostname)||url.pathname==='/'||url.href!==value)throw Error('Serviço de push não permitido.');
+ return url;
+}
+function contact(value){
+ if(typeof value!=='string'||!/^mailto:[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)||value.length>250)throw Error('Contato VAPID inválido.');
+ return value;
+}
+async function authorization({url,privateJwk,publicKey,subject,now=Date.now()}){
+ const target=endpoint(url),pub=decode(publicKey);
+ if(pub.length!==65||pub[0]!==4||!privateJwk||privateJwk.kty!=='EC'||privateJwk.crv!=='P-256')throw Error('Chave VAPID inválida.');
+ const x=decode(privateJwk.x),y=decode(privateJwk.y);
+ if(x.length!==32||y.length!==32||b64(pub.slice(1,33))!==privateJwk.x||b64(pub.slice(33))!==privateJwk.y)throw Error('Par de chaves VAPID inconsistente.');
+ if(!Number.isSafeInteger(now)||now<0)throw Error('Horário inválido.');
+ const key=await crypto.subtle.importKey('jwk',privateJwk,{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
+ const header=b64(enc.encode(JSON.stringify({typ:'JWT',alg:'ES256'})));
+ const claims=b64(enc.encode(JSON.stringify({aud:target.origin,exp:Math.floor(now/1000)+3600,sub:contact(subject)})));
+ const data=header+'.'+claims,signature=await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key,enc.encode(data));
+ if(signature.byteLength!==64)throw Error('Assinatura VAPID inválida.');
+ return 'vapid t='+data+'.'+b64(signature)+', k='+publicKey;
+}
+async function send(config,transport=fetch){
+ const url=endpoint(config.url);
+ const auth=await authorization(config);
+ const response=await transport(url.href,{method:'POST',headers:{Authorization:auth,TTL:'300',Urgency:'normal'},redirect:'error',signal:AbortSignal.timeout(8000)});
+ if(response.status===201||response.status===202)return 'accepted';
+ if(response.status===404||response.status===410)return 'expired';
+ if(response.status===429||response.status>=500)return 'retry';
+ return 'rejected';
+}
+root.EstoqueWebPush={endpoint,authorization,send};
+})(globalThis);
+
+
+// Source: server/push-devices.js
+(function(root){'use strict';
+const check=(ok,msg)=>{if(!ok)throw Error(msg)};
+const lifetime=30*86400000,limit=5,globalLimit=50;
+const idPattern=/^[a-f0-9]{64}$/;
+const subjectPattern=/^[A-Za-z0-9_-]{1,80}$/;
+const active="EXISTS(SELECT 1 FROM stock_users WHERE subject=? AND role='admin' AND active=1 AND revision=?)";
+const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
+function create({db,principal,row,publicKey,enabled=false,deliveryGeneration='',clock=Date.now}){
+ check(principal&&row?.subject===principal.subject&&subjectPattern.test(principal.subject)&&row.role==='admin'&&row.active===1&&Number.isSafeInteger(row.revision),'Acesso administrativo necessário.');
+ const owner=principal.subject,revision=row.revision;
+ const current=()=>{const now=clock();check(Number.isSafeInteger(now)&&now>=0&&Number.isSafeInteger(now+lifetime),'Horário inválido.');return now};
+ async function execute(action,input={}){
+  if(action==='pushConfig'){
+   const valid=enabled&&typeof publicKey==='string'&&/^B[A-Za-z0-9_-]{86}$/.test(publicKey);
+   return {enabled:!!valid,publicKey:valid?publicKey:null,deliveryEnabled:!!deliveryGeneration,limit,lifetimeDays:30};
+  }
+  if(action==='pushDevices'){
+   const result=await db.prepare('SELECT id,label,created_at AS createdAt,expires_at AS expiresAt FROM stock_push_devices WHERE subject=? AND '+active+' ORDER BY created_at DESC,id LIMIT 5').bind(owner,owner,revision).all();
+   check(result.success===true&&Array.isArray(result.results),'Consulta indisponível.');
+   return {devices:result.results};
+  }
+  if(action==='pushRevoke'){
+   check(typeof input.id==='string'&&idPattern.test(input.id),'Dispositivo inválido.');
+   const result=await db.prepare('DELETE FROM stock_push_devices WHERE id=? AND subject=? AND '+active).bind(input.id,owner,owner,revision).run();
+   check(result.success===true,'Revogação não confirmada.');
+   // Idempotent, never disclose whether a device belongs to another account.
+   const live=await db.prepare("SELECT 1 AS ok FROM stock_users WHERE subject=? AND role='admin' AND active=1 AND revision=?").bind(owner,revision).first();
+   check(live?.ok===1,'Perfil alterado; entre novamente.');
+   return {ok:true};
+  }
+  check(action==='pushSubscribe'&&enabled&&typeof publicKey==='string'&&/^B[A-Za-z0-9_-]{86}$/.test(publicKey),'Cadastro desativado.');
+  check(input.consent===true&&input.publicKey===publicKey,'Consentimento ou chave inválidos.');
+  const endpoint=root.EstoqueWebPush.endpoint(input.endpoint).href;
+  const label=typeof input.label==='string'?input.label.trim():'';
+  check(label.length>=1&&label.length<=60&&!/[\u0000-\u001f\u007f]/.test(label),'Nome de dispositivo inválido.');
+  const id=await hash(endpoint),now=current(),expires=now+lifetime;
+  // Atomic cap and owner check; no takeover, including expired registrations owned by another account.
+  const result=await db.prepare('INSERT INTO stock_push_devices(id,subject,endpoint,label,created_at,expires_at,cursor_count,cursor_last,cursor_generation,checked_at) SELECT ?,?,?,?,?,?,json_array_length(payload,\'$.events\'),COALESCE(json_extract(payload,\'$.events[#-1].id\'),\'\'),?,? FROM stock_state WHERE id=1 AND '+active+' AND (EXISTS(SELECT 1 FROM stock_push_devices WHERE id=? AND subject=?) OR ((SELECT COUNT(*) FROM stock_push_devices WHERE subject=?)<? AND (SELECT COUNT(*) FROM stock_push_devices)<?)) ON CONFLICT(id) DO UPDATE SET label=excluded.label,created_at=excluded.created_at,expires_at=excluded.expires_at,cursor_count=excluded.cursor_count,cursor_last=excluded.cursor_last,cursor_generation=excluded.cursor_generation,checked_at=excluded.checked_at WHERE stock_push_devices.subject=excluded.subject AND stock_push_devices.endpoint=excluded.endpoint').bind(id,owner,endpoint,label,now,expires,deliveryGeneration,now,owner,revision,id,owner,owner,limit,globalLimit).run();
+  check(result.success===true&&result.meta?.changes===1,'Cadastro recusado. Confira autorização e limite de dispositivos.');
+  return {id,label,expiresAt:expires,deliveryEnabled:!!deliveryGeneration};
+ }
+ return {execute};
+}
+root.EstoquePushDevices={create};
+})(globalThis);
+
+
+// Source: server/push-delivery.js
+(function(root){'use strict';
+const check=(ok,msg)=>{if(!ok)throw Error(msg)};
+const validGeneration=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{8,64}$/.test(value);
+function generation(env){
+ return env.ENABLE_STOCK_API==='true'&&env.ENABLE_PRODUCTION_PUSH_REGISTRATION==='true'&&env.ENABLE_PRODUCTION_PUSH_DELIVERY==='true'&&validGeneration(env.PUSH_DELIVERY_GENERATION)&&typeof env.PUSH_VAPID_PRIVATE_JWK==='string'&&typeof env.PUSH_VAPID_PUBLIC_KEY==='string'&&typeof env.PUSH_VAPID_SUBJECT==='string'?env.PUSH_DELIVERY_GENERATION:'';
+}
+function plan(events,device,gen){
+ check(Array.isArray(events)&&events.every(e=>e&&typeof e.id==='string'&&e.id.length>0),'Histórico inválido.');
+ const count=events.length,last=events.at(-1)?.id||'';
+ const index=device.cursor_count;
+ const valid=Number.isSafeInteger(index)&&index>=0&&index<=count&&(index===0?'':events[index-1].id)===device.cursor_last&&device.cursor_generation===gen;
+ return {count,last,changed:!valid||index!==count,notify:valid&&events.slice(index).some(e=>e.type==='entry'||e.type==='exit')};
+}
+async function run({db,env,clock=Date.now,send=root.EstoqueWebPush.send}){
+ const gen=generation(env);if(!gen)return {status:'disabled'};
+ const privateJwk=JSON.parse(env.PUSH_VAPID_PRIVATE_JWK),publicKey=env.PUSH_VAPID_PUBLIC_KEY,subject=env.PUSH_VAPID_SUBJECT;
+ // Validate keys before advancing any cursor. Signing here never performs network I/O.
+ await root.EstoqueWebPush.authorization({url:'https://fcm.googleapis.com/fcm/send/validation-only',privateJwk,publicKey,subject,now:clock()});
+ const stock=await db.prepare('SELECT revision,payload FROM stock_state WHERE id=1').first();
+ check(stock&&Number.isSafeInteger(stock.revision),'Estoque indisponível.');
+ const state=JSON.parse(stock.payload);root.EstoqueFIFO.replay(state);
+ const events=state.events,now=clock();
+ check(Number.isSafeInteger(now)&&now>=0,'Horário inválido.');
+ const list=await db.prepare("SELECT d.id,d.cursor_count,d.cursor_last,d.cursor_generation,d.created_at,d.checked_at FROM stock_push_devices d JOIN stock_users u ON u.subject=d.subject WHERE u.active=1 AND u.role='admin' AND d.expires_at>? ORDER BY d.checked_at,d.id LIMIT 50").bind(now).all();
+ check(list.success===true&&Array.isArray(list.results),'Dispositivos indisponíveis.');
+ const summary={status:'processed',advanced:0,accepted:0,expired:0,failed:0,skipped:0};
+ let processed=0;
+ for(const d of list.results){
+  const next=plan(events,d,gen);if(!next.changed)continue;
+  if(processed++>=5)break;
+  // Atomic claim before I/O. A competing invocation cannot claim the same cursor.
+  // Deliberately at-most-once attempt: ambiguous failures are not retried.
+  const claim=await db.prepare("UPDATE stock_push_devices SET cursor_count=?,cursor_last=?,cursor_generation=?,checked_at=? WHERE id=? AND created_at=? AND cursor_count=? AND cursor_last=? AND cursor_generation=? AND checked_at=? AND expires_at>? AND EXISTS(SELECT 1 FROM stock_users WHERE subject=stock_push_devices.subject AND active=1 AND role='admin') AND EXISTS(SELECT 1 FROM stock_state WHERE id=1 AND revision=?)").bind(next.count,next.last,gen,now,d.id,d.created_at,d.cursor_count,d.cursor_last,d.cursor_generation,d.checked_at,now,stock.revision).run();
+  check(claim.success===true,'Cursor indisponível.');
+  if(claim.meta?.changes!==1){summary.skipped++;continue}
+  summary.advanced++;
+  if(!next.notify)continue;
+  // Recheck expiry/ownership immediately before external I/O. Revocation cannot recall an already in-flight request.
+  const live=await db.prepare("SELECT d.endpoint FROM stock_push_devices d JOIN stock_users u ON u.subject=d.subject WHERE d.id=? AND d.created_at=? AND d.checked_at=? AND d.cursor_generation=? AND d.cursor_count=? AND d.cursor_last=? AND d.expires_at>? AND u.active=1 AND u.role='admin'").bind(d.id,d.created_at,now,gen,next.count,next.last,clock()).first();
+  if(!live){summary.skipped++;continue}
+  let outcome;
+  try{outcome=await send({url:live.endpoint,privateJwk,publicKey,subject,now:clock()})}catch{summary.failed++;continue}
+  if(outcome==='accepted')summary.accepted++;
+  else if(outcome==='expired'){
+   const gone=await db.prepare('DELETE FROM stock_push_devices WHERE id=? AND created_at=? AND checked_at=? AND cursor_generation=? AND cursor_count=? AND cursor_last=?').bind(d.id,d.created_at,now,gen,next.count,next.last).run();
+   check(gone.success===true,'Remoção indisponível.');summary.expired++;
+  }else summary.failed++;
+ }
+ return summary;
+}
+root.EstoquePushDelivery={generation,plan,run};
+})(globalThis);
+
+
 // Source: production/recovery-format.js
 /* Complete recovery format; used by the browser and the offline recovery utility. */
 (function(root){'use strict';
@@ -461,6 +613,9 @@ root.EstoqueRecoveryFormat={validate};
 
 // Source: server/production-worker.mjs
 // Dedicated production entrypoint. Never deploy to the staging Worker.
+
+
+
 
 
 
@@ -552,6 +707,14 @@ async function centralRead(req,env,verify){
 function createProduction({verifyToken,verifyCentralToken,today=day}={}){
  let identity,centralIdentity;
  return {async scheduled(controller,env){
+  if(controller.cron==='*/5 * * * *'){
+   if(!globalThis.EstoquePushDelivery.generation(env))return;
+   try{const db=await productionDB(env),result=await globalThis.EstoquePushDelivery.run({db,env});console.log('stock-push-delivery',JSON.stringify(result))}
+   catch{console.error('stock-push-delivery failed');throw Error('Falha na rotina de notificações.')}
+   return;
+  }
+  // Keep the existing hourly backup independent from push delivery.
+  if(controller.cron&&controller.cron!=='0 * * * *')return;
   try{const result=await scheduledBackup(env,controller.scheduledTime);console.log('stock-auto-backup',JSON.stringify(result));}
   catch{console.error('stock-auto-backup failed');throw Error('Falha no backup automático de produção.');}
  },async fetch(req,env){
@@ -591,6 +754,12 @@ function createProduction({verifyToken,verifyCentralToken,today=day}={}){
     const reads=admin?['home','stock','history','reports','ownReimbursements','users','backup','photoList','photoBackup','recoveryBackup','backupRetentionPreview']:['home','stock','history','reports','ownReimbursements','photoList'];
     if(!readOnly(env)||row?.active!==1||!reads.includes(action))return json(503,{error:'Operações reais bloqueadas.'},allowed);
     // Existing service and photo authorization still enforce the individual profile.
+   }
+   if(['pushConfig','pushDevices','pushSubscribe','pushRevoke'].includes(action)){
+    if(!admin)return json(403,{error:'Acesso administrativo necessário.'},allowed);
+    const enabled=env.ENABLE_PRODUCTION_PUSH_REGISTRATION==='true';
+    const devices=globalThis.EstoquePushDevices.create({db,principal,row,enabled,deliveryGeneration:globalThis.EstoquePushDelivery.generation(env),publicKey:env.PUSH_VAPID_PUBLIC_KEY});
+    return json(200,await devices.execute(action,input),allowed);
    }
    if(action==='backupRetentionPreview'){
     if(!admin)return json(403,{error:'Acesso administrativo necessário.'},allowed);
