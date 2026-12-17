@@ -188,7 +188,7 @@ async function scenario({width,height,role,operations}){
    assert.equal(await page.locator('#catalog .item').getByRole('button',{name:'Registrar entrada',exact:true}).count(),3);
    await checkVisible(page,'purchaseImport');
    const line=(i,name,unit,q,price,total,extra='',barcode='SEM GTIN')=>'<det nItem="'+i+'"><prod><xProd>'+name+'</xProd><cEAN>'+barcode+'</cEAN><uCom>'+unit+'</uCom><qCom>'+q+'</qCom><vUnCom>'+price+'</vUnCom><vProd>'+total+'</vProd>'+extra+'</prod></det>';
-   const xml='<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe>'+line(1,'Açaí','UN','3.0000','12.0000000000','36.00')+line(2,'Guaraná','CX','2','28','56.00')+line(3,'Chocolate','UN','1','20','20.00','<vDesc>2.00</vDesc>')+line(4,'Produto desconhecido','UN','1','2','2.00')+'</infNFe></NFe></nfeProc>';
+   const xml='<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe Id="NFe11111111111111111111111111111111111111111111">'+line(1,'Açaí','UN','3.0000','12.0000000000','36.00')+line(2,'Guaraná','CX','2','28','56.00')+line(3,'Chocolate','UN','1','20','20.00','<vDesc>2.00</vDesc>')+line(4,'Produto desconhecido','UN','1','2','2.00')+'</infNFe></NFe></nfeProc>';
    await page.locator('#purchaseXml').setInputFiles({name:'nota-ficticia.xml',mimeType:'application/xml',buffer:Buffer.from(xml)});
    await checkVisible(page,'purchaseImportReview');
    assert.match(await page.locator('#purchaseImportSummary').innerText(),/4 item.*1 disponível/);
@@ -203,6 +203,12 @@ async function scenario({width,height,role,operations}){
    await page.locator('#purchaseXml').setInputFiles({name:'invalida.xml',mimeType:'application/xml',buffer:Buffer.from('<!DOCTYPE NFe [<!ENTITY x SYSTEM "file:///invalid">]><NFe/>')});
    await page.locator('#status').filter({hasText:'XML muito grande ou não permitido'}).waitFor();await checkHidden(page,'purchaseImportReview');
    await checkWidth(page);
+   await page.locator('#purchaseXml').setInputFiles({name:'renomeada.xml',mimeType:'application/xml',buffer:Buffer.from(xml)});
+   await checkVisible(page,'purchaseImportReview');assert.equal(await page.locator('#purchaseImportRows input:checked').count(),1);
+   await page.locator('#purchaseImportAdd').click();await checkVisible(page,'purchasePanel');
+   await page.locator('#purchaseXml').setInputFiles({name:'repetida.xml',mimeType:'application/xml',buffer:Buffer.from(xml)});
+   await checkVisible(page,'purchaseImportReview');assert.match(await page.locator('#purchaseImportRows').innerText(),/Item da nota já está no carrinho/);
+   await page.locator('#purchaseImportCancel').click();
    await page.locator('#openEntry').click();await page.locator('#entryProduct').selectOption('p1');
    await page.locator('#entryQty').fill('3');await page.locator('#entryPrice').fill('12');
    await page.locator('#addPurchase').click();await checkVisible(page,'purchasePanel');await checkHidden(page,'entryPanel');
@@ -224,6 +230,13 @@ async function scenario({width,height,role,operations}){
    page.once('dialog',d=>d.accept());await page.locator('#purchaseConfirm').click();
    await page.locator('#status').filter({hasText:'Operação confirmada pelo servidor.'}).waitFor();
    await page.locator('#purchasePanel').waitFor({state:'hidden'});assert.equal(actions.filter(a=>a==='shopping').length,1);
+   await page.locator('#purchaseXml').setInputFiles({name:'nota-ja-registrada.xml',mimeType:'application/xml',buffer:Buffer.from(xml.replace('<NFe>','<NFe>\n'))});
+   await checkVisible(page,'purchaseImportReview');
+   assert.match(await page.locator('#purchaseImportRows').innerText(),/Item já registrado neste navegador/);
+   assert.equal(await page.locator('#purchaseImportAdd').isDisabled(),true);
+   assert.equal(actions.filter(a=>a==='shopping').length,1);
+   await page.locator('#purchaseImportCancel').click();
+
    await openActions(page);await page.locator('#navBackup').click();await checkVisible(page,'backupPanel');await checkWidth(page);
    await page.locator('#retentionPreview').click();await checkVisible(page,'retentionResult');assert.match(await page.locator('#retentionStatus').innerText(),/Nenhum arquivo excluído/);assert.match(await page.locator('#retentionResult').innerText(),/Candidatas à revisão\s*3/);await checkWidth(page);
    assert.equal(await page.locator('#navBackup').getAttribute('aria-current'),'page');

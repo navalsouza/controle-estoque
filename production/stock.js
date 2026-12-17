@@ -21,8 +21,8 @@ function reset(){resetPush();resetPreferences();$('search').value='';$('filter')
 const pendingPanel=el('div',undefined,'note');pendingPanel.hidden=true;const pendingText=el('p'),retry=el('button','Repetir mesma solicitação'),discard=el('button','Descartar após conferir','secondary');pendingPanel.append(pendingText,retry,discard);$('status').after(pendingPanel);
 function renderPending(){pendingPanel.hidden=!pending||!profile;pendingText.textContent=pending?'Existe uma operação sem confirmação ('+pending.action+'). Consulte o saldo/histórico antes de repetir ou descartar. Nenhuma nova gravação será iniciada.':'';retry.disabled=busy;discard.disabled=busy;updateEntryContext();renderPurchaseCart()}
 function task(fn){return async()=>{if(busy)return;const n=epoch;busy=true;renderPending();try{await fn()}catch(e){if(n===epoch||!token)status(e.message)}finally{if(n===epoch){busy=false;renderPending()}}}}
-async function sendPending(){if(!writable)throw Error('Modo somente leitura.');if(!pending)throw Error('Nenhuma solicitação pendente.');const result=await call(pending.action,pending.input);if(result.ok!==true)throw Error('Operação não confirmada.');if(pending.action==='shopping'){purchaseCart.clear();clearPurchaseImport()}pending=null;persist();cart.clear();$('editor').hidden=true;$('entryPanel').hidden=true;clearEntryDraft();renderPending();status('Operação confirmada pelo servidor.');try{await refresh()}catch{status('Operação confirmada. Atualize para consultar o saldo.')}}
-async function write(action,input,question){if(!writable)throw Error('Modo somente leitura.');if(pending)throw Error('Confira a solicitação anterior antes de gravar.');if(!confirm(question))return;pending={action,input:{...input,requestId:crypto.randomUUID()}};try{persist()}catch{pending=null;throw Error('Não foi possível guardar a identificação da operação. Nenhuma solicitação enviada.')}renderPending();await sendPending()}
+async function sendPending(){if(!writable)throw Error('Modo somente leitura.');if(!pending)throw Error('Nenhuma solicitação pendente.');const refs=pending.invoiceRefs||[],requestId=pending.input.requestId,N=globalThis.EstoquePurchaseNfe;let markerWarning=false;if(refs.length){if(pending.action!=='shopping')throw Error('Marcadores incompatíveis com a operação.');N.reserve(local(),refs,requestId)}const result=await call(pending.action,pending.input);if(result.ok!==true)throw Error('Operação não confirmada.');if(refs.length)try{N.confirmRefs(local(),refs,requestId)}catch{markerWarning=true}if(pending.action==='shopping'){purchaseCart.clear();clearPurchaseImport()}pending=null;persist();cart.clear();$('editor').hidden=true;$('entryPanel').hidden=true;clearEntryDraft();renderPending();status(markerWarning?'Operação confirmada. Não foi possível atualizar os marcadores locais da nota; confira o histórico antes de reimportar.':'Operação confirmada pelo servidor.');try{await refresh()}catch{status('Operação confirmada. Atualize para consultar o saldo.'+(markerWarning?' Confira também os marcadores da nota.':''))}}
+async function write(action,input,question,invoiceRefs=[]){if(!writable)throw Error('Modo somente leitura.');if(pending)throw Error('Confira a solicitação anterior antes de gravar.');if(!confirm(question))return;pending={action,input:{...input,requestId:crypto.randomUUID()},...(invoiceRefs.length?{invoiceRefs:[...invoiceRefs]}:{})};try{persist()}catch{pending=null;throw Error('Não foi possível guardar a identificação da operação. Nenhuma solicitação enviada.')}renderPending();await sendPending()}
 retry.onclick=task(sendPending);discard.onclick=task(async()=>{if(!pending||!confirm('Confirme somente após conferir o saldo e o histórico. Descartar não desfaz uma operação já gravada.'))return;if(pending.action==='shopping')purchaseCart.clear();pending=null;persist();cart.clear();render();status('Solicitação descartada localmente. Nenhum registro apagado.')});
 function openPanel(id){clearExport();stopScan();if(id!=='stockPanel')clearPurchaseImport();for(const p of ['stockPanel','historyPanel','backupPanel','usersPanel','financePanel','shoppingPanel','exportPanel','preferencesPanel'])$(p).hidden=p!==id;$('editor').hidden=true;$('entryPanel').hidden=true;for(const [panel,nav] of Object.entries({stockPanel:'navStock',historyPanel:'navHistory',backupPanel:'navBackup',usersPanel:'navUsers',financePanel:'navFinance',shoppingPanel:'navShopping',exportPanel:'navExport',preferencesPanel:'navPreferences'})){if(panel===id)$(nav).setAttribute('aria-current','page');else $(nav).removeAttribute('aria-current')}}
 async function refresh(){if(!can('estoque'))return;const data=await call('stock');if(!Array.isArray(data.products))throw Error('Catálogo inválido.');products=data.products;revision=data.revision??null;try{const p=await call('photoList');photos=new Map(p.items.map(x=>[x.productId,{version:x.version,src:Photo.url(x.jpeg)}]))}catch{photos=new Map();status('Estoque consultado; fotos privadas indisponíveis.')}render()}
@@ -132,7 +132,7 @@ $('addPurchase').onclick=()=>{
   const quantity=scaled($('entryQty').value,1000,1),unitCents=scaled($('entryPrice').value,100);
   if(!Number.isSafeInteger(quantity*unitCents)||!Number.isSafeInteger(p.quantity+quantity))throw Error('Quantidade ou custo excede a precisão.');
   if(!purchaseCart.has(productId)&&purchaseCart.size>=100)throw Error('Limite de 100 produtos por compra.');
-  purchaseCart.set(productId,{productId,quantity,unitCents,unit:p.unit});clearEntryDraft();$('entryPanel').hidden=true;updateEntryContext();renderPurchaseCart();status('Produto incluído na compra. Nenhuma entrada registrada ainda.');
+  const invoiceRef=purchaseCart.get(productId)?.invoiceRef;purchaseCart.set(productId,{productId,quantity,unitCents,unit:p.unit,...(invoiceRef?{invoiceRef}:{})});clearEntryDraft();$('entryPanel').hidden=true;updateEntryContext();renderPurchaseCart();status('Produto incluído na compra. Nenhuma entrada registrada ainda.');
  }catch(e){status(e.message)}
 };
 $('purchaseClear').onclick=()=>{if(canEntry()&&!busy&&!pending&&confirm('Limpar os itens ainda não registrados?')){purchaseCart.clear();renderPurchaseCart();updateEntryContext()}};
@@ -140,7 +140,7 @@ function clearPurchaseImport(){
  purchaseImportGeneration++;purchaseImportBusy=false;purchaseImportLines=[];$('purchaseXml').value='';$('purchaseImportReview').hidden=true;$('purchaseImportRows').replaceChildren();$('purchaseImportSummary').textContent='';$('purchaseImportAdd').disabled=true;
 }
 function showPurchaseImport(lines){
- const N=globalThis.EstoquePurchaseNfe;
+ const N=globalThis.EstoquePurchaseNfe,ledger=N.readLedger(local()),cartRefs=new Set([...purchaseCart.values()].map(x=>x.invoiceRef).filter(Boolean));
  const rows=lines.map(line=>{const m=N.match(line,products);return {line,productId:m.product?.id||null,reason:m.reason,selected:false}});
  const counts=new Map();for(const row of rows)if(row.productId)counts.set(row.productId,(counts.get(row.productId)||0)+1);
  purchaseImportLines=rows;
@@ -149,7 +149,7 @@ function showPurchaseImport(lines){
   const {line}=row;const box=el('div',undefined,'note');let reason=row.reason;
   if(row.productId&&counts.get(row.productId)>1){reason='Produto repetido na nota; confira manualmente';row.productId=null}
   if(row.productId&&purchaseCart.has(row.productId)){reason='Produto já está no carrinho; confira manualmente';row.productId=null}
-  if(line.review){reason='Quantidade, custo ou ajustes da nota exigem conferência manual';row.productId=null}
+  if(line.review){reason='Quantidade, custo ou ajustes da nota exigem conferência manual';row.productId=null}if(ledger[line.ref]){reason=ledger[line.ref].state==='confirmed'?'Item já registrado neste navegador':'Envio anterior pendente ou incerto neste navegador; confira o histórico';row.productId=null}else if(cartRefs.has(line.ref)){reason='Item da nota já está no carrinho';row.productId=null}
   row.selected=!!row.productId;
   const choice=el('label'),check=el('input');check.type='checkbox';check.checked=row.selected;check.disabled=!row.productId;choice.append(check,el('span',line.name+' · '+line.rawQuantity+' '+line.unit));
   const p=products.find(p=>p.id===row.productId);box.append(choice,el('p','Valor unitário informado: R$ '+line.rawPrice+' · Total do item: R$ '+line.rawTotal),el('small',p?'Cadastro: '+p.name+' · '+reason:reason));
@@ -169,19 +169,19 @@ $('purchaseXml').onchange=async()=>{
   if(file.size>2*1024*1024)throw Error('XML maior que 2 MB.');
   const raw=await file.text();
   if(n!==epoch||g!==purchaseImportGeneration||!canEntry()||pending||busy||$('stockPanel').hidden)return;
-  showPurchaseImport(globalThis.EstoquePurchaseNfe.parse(raw));
+  const N=globalThis.EstoquePurchaseNfe,lines=N.parse(raw);for(const line of lines){line.ref=await N.reference(line);delete line.noteKey}if(n!==epoch||g!==purchaseImportGeneration||!canEntry()||pending||busy||$('stockPanel').hidden)return;showPurchaseImport(lines);
  }catch(e){if(n===epoch&&g===purchaseImportGeneration)status('Nota não importada: '+e.message)}
  finally{if(n===epoch&&g===purchaseImportGeneration){purchaseImportBusy=false;renderPurchaseCart()}}
 };
 $('purchaseImportAdd').onclick=()=>{
  if(!canEntry()||busy||pending||purchaseImportBusy||$('purchaseImportReview').hidden||$('stockPanel').hidden)return;
  try{
-  const rows=purchaseImportLines.filter(x=>x.selected&&x.productId),staged=new Map();
+  const rows=purchaseImportLines.filter(x=>x.selected&&x.productId),staged=new Map(),ledger=globalThis.EstoquePurchaseNfe.readLedger(local()),cartRefs=new Set([...purchaseCart.values()].map(x=>x.invoiceRef).filter(Boolean));
   if(!rows.length)throw Error('Selecione ao menos um item.');
   for(const row of rows){
    const l=row.line,m=globalThis.EstoquePurchaseNfe.match(l,products),p=m.product;
-   if(!p||p.id!==row.productId||l.review||purchaseCart.has(p.id)||staged.has(p.id)||!Number.isSafeInteger(p.quantity+l.quantity))throw Error('Produto ou custo alterado. Confira a nota novamente.');
-   staged.set(p.id,{productId:p.id,quantity:l.quantity,unitCents:l.unitCents,unit:p.unit});
+   if(!p||p.id!==row.productId||l.review||ledger[l.ref]||cartRefs.has(l.ref)||purchaseCart.has(p.id)||staged.has(p.id)||!Number.isSafeInteger(p.quantity+l.quantity))throw Error('Produto ou custo alterado. Confira a nota novamente.');
+   staged.set(p.id,{productId:p.id,quantity:l.quantity,unitCents:l.unitCents,unit:p.unit,invoiceRef:l.ref});cartRefs.add(l.ref);
   }
   if(purchaseCart.size+staged.size>100)throw Error('Limite de 100 produtos por compra.');
   for(const [id,item] of staged)purchaseCart.set(id,item);
@@ -191,7 +191,7 @@ $('purchaseImportAdd').onclick=()=>{
 $('purchaseConfirm').onclick=task(async()=>{
  if(!canEntry()||$('stockPanel').hidden)throw Error('Compra indisponível.');
  const {items,total}=purchaseItems();if(!items.length||items.length>100)throw Error('Confira a compra.');
- await write('shopping',{items},'Confirmar compra de '+items.length+' produto(s) por '+brl(total)+'?');
+ const refs=[...purchaseCart.values()].map(x=>x.invoiceRef).filter(Boolean);if(refs.length){const ledger=globalThis.EstoquePurchaseNfe.readLedger(local());if(refs.some(ref=>ledger[ref]))throw Error('Item da nota já registrado ou pendente neste navegador. Confira o histórico.')}await write('shopping',{items},'Confirmar compra de '+items.length+' produto(s) por '+brl(total)+'?',refs);
 });
 $('saveEntry').onclick=task(async()=>{const productId=$('entryProduct').value,quantity=scaled($('entryQty').value,1000,1),unitCents=scaled($('entryPrice').value,100);if(!canEntry()||$('entryPanel').hidden||purchaseCart.size)throw Error('Entrada indisponível. Finalize a compra em andamento ou adicione o produto à lista.');const p=products.find(p=>p.active&&p.id===productId);if(!p)throw Error('Escolha um produto ativo.');if(!Number.isSafeInteger(quantity*unitCents)||!Number.isSafeInteger(p.quantity+quantity))throw Error('Quantidade ou custo excede a precisão.');await write(admin()?'manualEntry':'shopping',admin()?{productId,quantity,unitCents}:{items:[{productId,quantity,unitCents}]},'Confirmar entrada de '+qty(quantity)+' '+p.unit+' de '+p.name+' por '+brl(Math.round(quantity*unitCents/1000))+'?')});
 $('photoFile').onchange=()=>{$('photoCamera').value=''};$('photoCamera').onchange=()=>{$('photoFile').value=''};

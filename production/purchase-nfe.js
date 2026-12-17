@@ -15,6 +15,8 @@ function parse(xml){
  const doc=new DOMParser().parseFromString(xml,'application/xml'),r=doc.documentElement;
  if(doc.getElementsByTagName('parsererror').length||r.namespaceURI!==ns||!['NFe','nfeProc'].includes(r.localName))throw Error('Selecione um XML de NF-e ou NFC-e.');
  const nfe=r.localName==='NFe'?r:one(r,'NFe'),info=one(nfe,'infNFe'),lines=children(info,'det');
+ const noteId=info.getAttribute('Id')||'';
+ if(!/^NFe\d{44}$/.test(noteId))throw Error('XML sem chave de acesso de 44 dígitos no identificador da nota.');
  if(!lines.length||lines.length>100)throw Error('A nota precisa conter de 1 a 100 itens.');
  const seen=new Set();
  return lines.map(det=>{
@@ -24,7 +26,7 @@ function parse(xml){
   const quantity=scaled(rawQuantity,3),unitCents=scaled(rawPrice,2),total=scaled(rawTotal,2);
   const extras=['vFrete','vSeg','vDesc','vOutro'].some(k=>{const v=field(p,k,false);return v!==''&&scaled(v,2)!==0});
   const exact=quantity!==null&&quantity>0&&unitCents!==null&&total!==null&&Number.isSafeInteger(quantity*unitCents)&&Math.round(quantity*unitCents/1000)===total;
-  return {index,name,unit,barcode:/^\d{8,14}$/.test(barcode)?barcode:'',rawQuantity,rawPrice,rawTotal,quantity,unitCents,total,review:extras||!exact};
+  return {noteKey:noteId.slice(3),index,name,unit,barcode:/^\d{8,14}$/.test(barcode)?barcode:'',rawQuantity,rawPrice,rawTotal,quantity,unitCents,total,review:extras||!exact};
  });
 }
 function match(line,products){
@@ -35,5 +37,32 @@ function match(line,products){
  const p=hits[0];if(normalize(p.unit)!==normalize(line.unit))return {product:null,reason:'Unidade da nota diferente do cadastro'};
  return {product:p,reason:code.length?'Código de barras':'Nome exato'};
 }
-root.EstoquePurchaseNfe={parse,match};
+const ledgerKey='estoque.production.nfe-item-markers.v1';
+const validRef=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+async function reference(line){
+ if(!/^\d{44}$/.test(line.noteKey)||!/^[1-9]\d{0,2}$/.test(line.index)||!root.crypto?.subtle)throw Error('Identificador da nota indisponível.');
+ const digest=await root.crypto.subtle.digest('SHA-256',new TextEncoder().encode('estoque-nfe-v1:'+line.noteKey+':'+line.index));
+ return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+}
+function readLedger(storage){
+ if(!storage)throw Error('Proteção local de notas indisponível.');
+ const raw=storage.getItem(ledgerKey);if(raw===null)return {};
+ const obj=JSON.parse(raw);
+ if(!obj||typeof obj!=='object'||Array.isArray(obj)||Object.entries(obj).some(([k,v])=>!validRef(k)||!v||typeof v.requestId!=='string'||!['pending','confirmed'].includes(v.state)))throw Error('Registro local de notas inválido. Confira o histórico antes de importar.');
+ return obj;
+}
+function reserve(storage,refs,requestId){
+ if(!Array.isArray(refs)||!refs.length||refs.length>100||new Set(refs).size!==refs.length||!refs.every(validRef)||typeof requestId!=='string'||!requestId)throw Error('Referências da nota inválidas.');
+ const ledger=readLedger(storage);
+ for(const ref of refs)if(ledger[ref]&&ledger[ref].requestId!==requestId)throw Error('Item da nota já registrado ou com envio anterior pendente neste navegador.');
+ for(const ref of refs)if(!ledger[ref])ledger[ref]={requestId,state:'pending'};
+ storage.setItem(ledgerKey,JSON.stringify(ledger));
+}
+function confirmRefs(storage,refs,requestId){
+ const ledger=readLedger(storage);
+ for(const ref of refs)if(!ledger[ref]||ledger[ref].requestId!==requestId)throw Error('Marcador da nota indisponível.');
+ for(const ref of refs)ledger[ref].state='confirmed';
+ storage.setItem(ledgerKey,JSON.stringify(ledger));
+}
+root.EstoquePurchaseNfe={parse,match,reference,readLedger,reserve,confirmRefs};
 })(globalThis);
