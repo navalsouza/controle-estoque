@@ -15,7 +15,7 @@ assert.match(html,/\[hidden\]\{display:none!important\}/);
 assert.match(html,/grid-template-columns:218px minmax\(0,1fr\)/);
 assert.match(html,/@media\(max-width:800px\)/);
 assert.match(html,/data-theme="dark"/);
-assert.match(html,/stock\.js\?v=16\.14/);
+assert.match(html,/stock\.js\?v=16\.15/);
 assert.match(js,/estoque\.production\.theme\.v1/);
 assert.match(js,/Authorization:'Bearer '\+credential/);
 assert.match(js,/\$\('navBackup'\)\.hidden=!admin\(\)/);
@@ -25,7 +25,7 @@ assert.match(js,/\$\('navFinance'\)\.hidden=!admin\(\)/);
 assert.match(js,/\$\('navShopping'\)\.hidden=!admin\(\)/);
 assert.match(js,/\$\('movementNotices'\)\.hidden=!can\('historico'\)/);
 assert.match(js,/\$\('navExport'\)\.hidden=!admin\(\)/);
-console.log('Contrato visual V16.14: controles existentes, estados iniciais, scripts, responsividade e regras de exibição preservados.');
+console.log('Contrato visual V16.15: controles existentes, estados iniciais, scripts, responsividade e regras de exibição preservados.');
 
 assert.match(html,/id="entryContext" role="status"/);
 assert.match(html,/id="saveEntry" disabled/);
@@ -40,6 +40,9 @@ assert.match(js,/function entrySuggestions\(p\)/);
 assert.match(html,/id="addPurchase" class="secondary" disabled/);
 assert.match(js,/await write\('shopping',\{items\}/);
 
-assert.match(html,/purchase-nfe\.js\?v=1/);
-assert.match(js,/EstoquePurchaseNfe\.parse\(raw\)/);
+assert.match(html,/purchase-nfe\.js\?v=2/);
+assert.match(js,/N\.parse\(raw\)/);
 assert.match(html,/id="purchaseImportAdd" disabled/);
+
+assert.match(js,/N\.reserve\(local\(\),refs,requestId\)/);
+assert.match(js,/N\.confirmRefs\(local\(\),refs,requestId\)/);
