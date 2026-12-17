@@ -47,5 +47,5 @@ assert.match(html,/id="purchaseImportAdd" disabled/);
 assert.match(js,/N\.reserve\(local\(\),refs,requestId\)/);
 assert.match(js,/N\.confirmRefs\(local\(\),refs,requestId\)/);
 
-assert.match(html,/purchase-pdf\.js\?v=1/);
+assert.match(html,/purchase-pdf\.js\?v=2/);
 assert.match(js,/EstoquePurchasePdf\.extract\(file\)/);
