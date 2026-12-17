@@ -34,7 +34,7 @@ async function scenario({width,height,role,operations}){
  page.on('pageerror',e=>errors.push(e.message));
  await context.route('**/*',async route=>{
   const req=route.request(),url=req.url();
-  if(url===origin+'/production/purchase-pdf-reader.html')return route.fulfill({contentType:'text/html',body:`<!doctype html><script>parent.postMessage({type:'stock-pdf-ready'},'*');addEventListener('message',e=>{if(e.source===parent&&e.data.type==='stock-pdf-extract')parent.postMessage({type:'stock-pdf-result',id:e.data.id,lines:['Açaí 3 UN 12,00 36,00','Guaraná 2 UN 28,00 56,00','TOTAL 92,00']},'*')})</script>`});
+  if(url===origin+'/production/purchase-pdf-reader.html')return route.fulfill({contentType:'text/html; charset=utf-8',body:`<!doctype html><meta charset="utf-8"><script>parent.postMessage({type:'stock-pdf-ready'},'*');addEventListener('message',e=>{if(e.source===parent&&e.data.type==='stock-pdf-extract')parent.postMessage({type:'stock-pdf-result',id:e.data.id,lines:['Açaí 3 UN 12,00 36,00','Guaraná 2 UN 28,00 56,00','TOTAL 92,00']},'*')})</script>`});
   if(url.startsWith(origin+'/'))return route.continue();
   if(url==='https://accounts.google.com/gsi/client')return route.fulfill({contentType:'application/javascript',body:stub});
   if(url==='https://controle-estoque-api-producao.cb-souza03.workers.dev/api/stock'){
