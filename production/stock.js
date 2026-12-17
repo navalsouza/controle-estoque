@@ -137,6 +137,7 @@ $('addPurchase').onclick=()=>{
 };
 $('purchaseClear').onclick=()=>{if(canEntry()&&!busy&&!pending&&confirm('Limpar os itens ainda não registrados?')){purchaseCart.clear();renderPurchaseCart();updateEntryContext()}};
 function clearPurchaseImport(){
+ $('purchasePdfReview').hidden=true;$('purchasePdfText').textContent='';$('purchasePdfMatches').replaceChildren();$('purchasePdfStatus').textContent='';
  purchaseImportGeneration++;purchaseImportBusy=false;purchaseImportLines=[];$('purchaseXml').value='';$('purchaseImportReview').hidden=true;$('purchaseImportRows').replaceChildren();$('purchaseImportSummary').textContent='';$('purchaseImportAdd').disabled=true;
 }
 function showPurchaseImport(lines){
@@ -159,6 +160,20 @@ function showPurchaseImport(lines){
  $('purchaseImportSummary').textContent=rows.length+' item(ns) lido(s) · '+rows.filter(x=>x.productId).length+' disponível(is) para adicionar.';
  $('purchaseImportReview').hidden=false;renderPurchaseCart();$('purchaseImportReview').scrollIntoView({block:'start'});
 }
+function showPurchasePdf(lines){
+ const matches=globalThis.EstoquePurchasePdf.candidates(lines,products),target=$('purchasePdfMatches');
+ target.replaceChildren();$('purchasePdfText').textContent=lines.join('\n');
+ for(const match of matches){
+  const p=products.find(p=>p.active&&p.id===match.productId);if(!p)continue;
+  const box=el('div',undefined,'note'),b=el('button','Conferir e adicionar produto','secondary');
+  box.append(el('strong',p.name),el('p',match.lines.join(' · ')),b);
+  b.onclick=()=>{if(!canEntry()||pending||busy||$('purchasePdfReview').hidden||$('stockPanel').hidden)return;openEntryFor(p.id)};
+  target.append(box);
+ }
+ $('purchasePdfStatus').textContent=matches.length+' possível(is) produto(s) identificado(s). Nenhuma entrada registrada.';
+ $('purchasePdfReview').hidden=false;$('purchasePdfReview').scrollIntoView({block:'start'});
+}
+$('purchasePdfClose').onclick=()=>{clearPurchaseImport();renderPurchaseCart()};
 $('purchaseImport').onclick=()=>{if(canEntry()&&!busy&&!pending&&!purchaseImportBusy&&!$('stockPanel').hidden)$('purchaseXml').click()};
 $('purchaseImportCancel').onclick=()=>{clearPurchaseImport();renderPurchaseCart()};
 $('purchaseXml').onchange=async()=>{
@@ -166,6 +181,14 @@ $('purchaseXml').onchange=async()=>{
  if(!file||!canEntry()||busy||pending||purchaseImportBusy||$('stockPanel').hidden)return;
  clearPurchaseImport();const n=epoch,g=purchaseImportGeneration;purchaseImportBusy=true;renderPurchaseCart();
  try{
+  const signature=new TextDecoder().decode(await file.slice(0,16).arrayBuffer());
+  if(n!==epoch||g!==purchaseImportGeneration||!canEntry()||pending||busy||$('stockPanel').hidden)return;
+  if(/^%PDF-\d\.\d/.test(signature)){
+   status('Extraindo texto do PDF...');
+   const lines=await globalThis.EstoquePurchasePdf.extract(file);
+   if(n!==epoch||g!==purchaseImportGeneration||!canEntry()||pending||busy||$('stockPanel').hidden)return;
+   showPurchasePdf(lines);status('PDF lido. Confira os itens antes de registrar.');return;
+  }
   if(file.size>2*1024*1024)throw Error('XML maior que 2 MB.');
   const raw=await file.text();
   if(n!==epoch||g!==purchaseImportGeneration||!canEntry()||pending||busy||$('stockPanel').hidden)return;
