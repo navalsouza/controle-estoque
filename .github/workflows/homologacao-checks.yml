@@ -13,6 +13,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Preparar os cálculos da Central para validar o coletor
+        uses: actions/checkout@v4
+        with:
+          repository: navalsouza/central-financeira
+          ref: 26367d4d414cce51d02d9605e64eeb6a00e94ffe
+          path: central-sia-fixture
+          persist-credentials: false
+      - name: Validar integração agendada SIA com dados fictícios
+        env:
+          CENTRAL_REPO_PATH: central-sia-fixture
+        run: |
+          node server/sia-relay/worker.test.mjs
+          node server/sia-relay/collector.test.mjs
+          node server/sia-relay/build-cron.mjs central-sia-fixture /tmp/sia-cron.mjs
+          node --check /tmp/sia-cron.mjs
       - name: Testar catálogo
         run: node tests/catalog-regression.mjs
       - name: Testar migração e FIFO

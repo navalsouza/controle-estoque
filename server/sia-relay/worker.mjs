@@ -1,4 +1,5 @@
 import '../google-identity.js';
+import {collectScheduled} from './collector.mjs';
 
 const sources={
  'https://central-financeira-5oc.pages.dev':{method:'PUT',aud:'813189699634-3q83oirrh1743qptn2i2ij9q9ud10r17.apps.googleusercontent.com'},
@@ -20,6 +21,15 @@ async function readJson(req){
  const reader=req.body.getReader();const decoder=new TextDecoder('utf-8',{fatal:true});let bytes=0,raw='';
  while(true){const {value,done}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>4096){await reader.cancel();throw Error('Resumo excede o limite.');}raw+=decoder.decode(value,{stream:true})}
  return JSON.parse(raw+decoder.decode());
+}
+async function writeSummary(db,subject,summary){
+ const {month,exportedAt}=summary;
+ const payload=JSON.stringify(summary),metrics=JSON.stringify(fields.map(k=>summary[k]));
+ const write=await db.prepare('INSERT INTO sia_business_summary(subject, month, observed_at, metrics, payload) VALUES(?,?,?,?,?) ON CONFLICT(subject, month) DO UPDATE SET observed_at=excluded.observed_at, metrics=excluded.metrics, payload=CASE WHEN excluded.metrics=sia_business_summary.metrics THEN sia_business_summary.payload ELSE excluded.payload END WHERE excluded.observed_at>sia_business_summary.observed_at').bind(subject,month,exportedAt,metrics,payload).run();
+ const row=await db.prepare('SELECT observed_at,metrics,payload FROM sia_business_summary WHERE subject=? AND month=?').bind(subject,month).first();
+ if(!row)return {status:'missing'};
+ if(row.metrics!==metrics)return {status:'conflict'};
+ return {status:write.meta?.changes&&row.payload===payload?'saved':'unchanged'};
 }
 export function createRelay({verify,now=Date.now}={}){
  const identity=new Map();
@@ -55,14 +65,24 @@ export function createRelay({verify,now=Date.now}={}){
     return row?json(200,{summary:validate(JSON.parse(row.payload),month,now()),observedAt:row.observed_at}):json(404,{code:'summary_missing',error:'Resumo ainda indisponível.'});
    }
    let summary;try{summary=validate(await readJson(req),month,now());}catch{return json(400,{error:'Resumo inválido.'});}
-   const payload=JSON.stringify(summary),metrics=JSON.stringify(fields.map(k=>summary[k]));
-   // Serialize freshness checks in the database so concurrent browsers cannot replace newer data.
-   const write=await db.prepare('INSERT INTO sia_business_summary(subject, month, observed_at, metrics, payload) VALUES(?,?,?,?,?) ON CONFLICT(subject, month) DO UPDATE SET observed_at=excluded.observed_at, metrics=excluded.metrics, payload=CASE WHEN excluded.metrics=sia_business_summary.metrics THEN sia_business_summary.payload ELSE excluded.payload END WHERE excluded.observed_at>sia_business_summary.observed_at').bind(subject,month,summary.exportedAt,metrics,payload).run();
-   const row=await read();
-   if(!row)return json(503,{error:'Gravação não confirmada.'});
-   if(row.metrics===metrics)return json(200,{status:write.meta?.changes&&row.payload===payload?'saved':'unchanged',checkedAt:new Date(now()).toISOString()});
-   return json(409,{error:'Já existe um resumo mais recente ou conflitante.'});
+   const result=await writeSummary(db,subject,summary);
+   if(result.status==='missing')return json(503,{error:'Gravação não confirmada.'});
+   if(result.status==='conflict')return json(409,{error:'Já existe um resumo mais recente ou conflitante.'});
+   return json(200,{status:result.status,checkedAt:new Date(now()).toISOString()});
   }catch{return json(503,{error:'Sincronização indisponível.'});}
  }};
 }
-export default createRelay();
+export function createSiaWorker({verify,now=Date.now,read}={}){
+ const relay=createRelay({verify,now});
+ return {fetch:relay.fetch,async scheduled(_controller,env){
+  try{
+   const result=await collectScheduled(env,{read,now:now(),write:(db,subject,summary)=>writeSummary(db,subject,validate(summary,summary.month,now()))});
+   // Emit status/count only; never identities, transaction contents or credentials.
+   console.log('SIA_CRON',result.status,result.saved);
+  }catch(e){
+   console.error('SIA_CRON_FAILED',e.safeCode||'COLLECTION_FAILED');
+   throw Error('SIA_CRON_FAILED');
+  }
+ }};
+}
+export default createSiaWorker();
