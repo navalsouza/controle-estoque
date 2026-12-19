@@ -28,3 +28,10 @@ Implementação inicial para desacoplar o envio da Central da leitura no Persona
 - Para pausar, desabilite o flag e remova apenas o gatilho deste projeto, sem apagar dados. Em caso de saturação da CPU, preserve o fluxo anterior e não mude o plano sem autorização.
 
 O serviço avançado **Google Sheets API v4** deve estar habilitado no projeto novo (o manifesto o declara). Sem ele, o projeto Apps Script padrão pode recusar a leitura REST mesmo após a primeira autorização. O manifesto mantém a planilha em somente leitura.
+
+### Integração do fechamento no app da Barraca
+- O formato diário v2 reúne as duas fontes **por data**, sem somar duas vezes o mesmo dia. Dois registros iguais são um só. Se os valores divergirem, o mês conserva o último resumo confirmado. Um envio incompleto não apaga dias conhecidos.
+- O acionador existente usa `SIA_DAILY_MODE` nas propriedades do script para escolher o formato; manter desligado até o Worker e o banco estarem prontos. Nenhum escopo Google adicional foi adicionado ao Apps Script.
+- Aplicar a migração aditiva `schema-barraca-days.sql` somente no D1 de resumos. O novo Worker começa com `SIA_DAILY_ENABLED` ausente, sem modificar a coleta atual. Testar a base do formato diário antes de habilitar o envio da Barraca. O aplicativo envia somente totais por dia após confirmar a gravação de origem no Drive. O Worker exige o ID Google administrativo correto e uma origem fixa. Sem token, nenhum dado sai.
+- Quando a planilha já tiver publicado o formato diário, a Central não deve conseguir substituir o resumo combinado por um resumo que só contém dados da planilha.
+- Desativar o flag do aplicativo, o modo diário do Worker e a propriedade do script para voltar ao fluxo anterior. Não excluir tabelas nem mudar históricos.

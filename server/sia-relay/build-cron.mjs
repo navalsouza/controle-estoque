@@ -7,8 +7,9 @@ const input=await Promise.all(files.map(name=>readFile(resolve(central,'migratio
 const identity=await readFile(new URL('../google-identity.js',import.meta.url),'utf8');
 const cron=await readFile(new URL('./collector.mjs',import.meta.url),'utf8');
 const pushRaw=await readFile(new URL('./apps-push.mjs',import.meta.url),'utf8');
-const push='const acceptAppsPush=(()=>{\n'+pushRaw.replace('export async function acceptAppsPush','async function acceptAppsPush')+'\nreturn acceptAppsPush;\n})();';
+const daily=await readFile(new URL('./barraca-days.mjs',import.meta.url),'utf8');
+const push='const {acceptAppsPush,consolidateBarraca}=(()=>{\n'+pushRaw.replace(/^import .*;\n/,'').replaceAll('export async function ','async function ')+'\nreturn {acceptAppsPush,consolidateBarraca};\n})();';
 const worker=await readFile(new URL('./worker.mjs',import.meta.url),'utf8');
 const strip=s=>s.replace(/^import (?:\{[^}\n]+\} from )?['"][^'"]+['"];\s*$/gm,'');
-await writeFile(resolve(out),[...input,identity,strip(cron),strip(push),strip(worker)].join('\n;\n'));
+await writeFile(resolve(out),[...input,identity,strip(cron),daily,strip(push),strip(worker)].join('\n;\n'));
 console.log('Bundle agendado criado.');
