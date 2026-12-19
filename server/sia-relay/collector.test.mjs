@@ -69,3 +69,25 @@ const fixtureFetch=async(url,init)=>{
 assert.deepEqual(await readSheets({SIA_SHEETS_SERVICE_ACCOUNT:JSON.stringify(service)},{fetcher:fixtureFetch,now}),tables);
 assert.equal(calls,2);
 console.log('Coleta SIA: combinação idêntica à Central; sem duplicar, sem abrir navegador, sem escrever no Estoque e com acesso somente leitura à planilha.');
+
+const vm=await import('node:vm');
+const app=vm.createContext({console});
+vm.runInContext(readFileSync(new URL('./apps-script.gs',import.meta.url),'utf8'),app);
+const totals=JSON.parse(JSON.stringify(app.siaCollect(tables['Lançamentos'],['2026-12','2026-11'])));
+assert.deepEqual(totals,[{month:'2026-12',sales:120000,labor:18000,expenses:5000}]);
+const dup=structuredClone(tables['Lançamentos']);dup.push(dup[1]);assert.throws(()=>app.siaCollect(dup,['2026-12']),/duplicado/);
+accounts.exec("UPDATE stock_users SET active=1 WHERE subject='fixture-admin'");
+const secret='ab'.repeat(32);const signedEnv={...env,SIA_APPS_PUSH_ENABLED:'true',SIA_APPS_PUSH_SECRET:secret};
+const hmac=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+const sign=async raw=>Buffer.from(await crypto.subtle.sign('HMAC',hmac,new TextEncoder().encode(raw))).toString('hex');
+const send=async (raw,sig,c=signedEnv)=>w.fetch(new Request('https://worker.example.invalid/v1/barraca/scheduled',{method:'POST',headers:{'Content-Type':'application/json','X-SIA-Signature':sig},body:raw}),c);
+const initialPush=JSON.stringify({format:'sia-barraca-monthly-v1',collectedAt:new Date(now+1000).toISOString(),months:[{...totals[0],sales:150000}]});
+assert.equal((await send(initialPush,'cd'.repeat(32))).status,401);
+assert.equal((await send(initialPush,await sign(initialPush),{...signedEnv,SIA_APPS_PUSH_ENABLED:'false'})).status,503);
+assert.equal((await (await send(initialPush,await sign(initialPush))).json()).saved,1);
+assert.equal(JSON.parse(get()[0].payload).operatingResult,122000);
+assert.equal((await (await send(initialPush,await sign(initialPush))).json()).saved,0);
+assert.equal(get().length,1);
+now+=600000;
+assert.equal((await send(initialPush,await sign(initialPush))).status,400);
+console.log('Apps Script: somente os totais agregados, autenticação verificada e reenvio idempotente.');

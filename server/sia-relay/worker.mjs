@@ -1,5 +1,6 @@
 import '../google-identity.js';
 import {collectScheduled} from './collector.mjs';
+import {acceptAppsPush} from './apps-push.mjs';
 
 const sources={
  'https://central-financeira-5oc.pages.dev':{method:'PUT',aud:'813189699634-3q83oirrh1743qptn2i2ij9q9ud10r17.apps.googleusercontent.com'},
@@ -74,7 +75,13 @@ export function createRelay({verify,now=Date.now}={}){
 }
 export function createSiaWorker({verify,now=Date.now,read}={}){
  const relay=createRelay({verify,now});
- return {fetch:relay.fetch,async scheduled(_controller,env){
+ return {async fetch(req,env){
+  if(new URL(req.url).pathname==='/v1/barraca/scheduled'){
+   try{return await acceptAppsPush(req,env,{now:now(),write:(db,subject,summary)=>writeSummary(db,subject,validate(summary,summary.month,now()))});}
+   catch{return Response.json({code:'push_unavailable'},{status:503,headers:{'Cache-Control':'no-store'}});}
+  }
+  return relay.fetch(req,env);
+ },async scheduled(_controller,env){
   try{
    const result=await collectScheduled(env,{read,now:now(),write:(db,subject,summary)=>writeSummary(db,subject,validate(summary,summary.month,now()))});
    // Emit status/count only; never identities, transaction contents or credentials.
