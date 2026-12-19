@@ -24,7 +24,7 @@ accounts.exec("CREATE TABLE stock_environment(id,environment); INSERT INTO stock
 accounts.prepare('INSERT INTO stock_state VALUES (1,0,?)').run(JSON.stringify(state));
 function db(raw,readonly=false){return {prepare(sql){
  if(readonly)assert.match(sql,/^SELECT /);
- return {first:async()=>raw.prepare(sql).get(),bind:(...args)=>({first:async()=>raw.prepare(sql).get(...args),run:async()=>({meta:raw.prepare(sql).run(...args)})})};
+ return {first:async()=>raw.prepare(sql).get(),bind:(...args)=>({first:async()=>raw.prepare(sql).get(...args),all:async()=>({results:raw.prepare(sql).all(...args)}),run:async()=>({meta:raw.prepare(sql).run(...args)})})};
 }}}
 let now=Date.parse('2026-12-19T12:00:00Z'),reads=0;
 const env={SIA_ENABLED:'true',SIA_CRON_ENABLED:'true',SIA_SYNC_OWNER_SUB:'fixture-admin',STOCK_ACCOUNTS:db(accounts,true),SIA_DB:db(store)};
@@ -91,3 +91,33 @@ assert.equal(get().length,1);
 now+=600000;
 assert.equal((await send(initialPush,await sign(initialPush))).status,400);
 console.log('Apps Script: somente os totais agregados, autenticação verificada e reenvio idempotente.');
+
+store.exec(readFileSync(new URL('./schema-barraca-days.sql',import.meta.url),'utf8'));
+const dayEnv={...signedEnv,SIA_DAILY_ENABLED:'true'};
+const direct=createSiaWorker({now:()=>now,verify:async(token,aud)=>{
+ assert.match(aud,/-1ed33gp/);
+ return {subject:token==='fixture-admin'?'fixture-admin':'other-admin'};
+}});
+const appDay=(day,sales,labor,expenses)=>({day,sales,labor,expenses});
+const packet=days=>JSON.stringify({format:'sia-barraca-daily-v2',collectedAt:new Date(now).toISOString(),days});
+const sendApplet=async(days,token='fixture-admin')=>direct.fetch(new Request('https://worker.invalid/v1/barraca/closing',{method:'PUT',headers:{Origin:'https://controle-barraca.pages.dev',Authorization:'Bearer '+token,'Content-Type':'application/json'},body:packet(days)}),dayEnv);
+const a=appDay('2026-12-05',100000,18000,5000), b=appDay('2026-12-06',16000,1000,2000);
+assert.equal((await sendApplet([b],'other-admin')).status,403);
+assert.equal((await (await sendApplet([b])).json()).status,'awaiting_sheet');
+now+=1000;
+const sheetPacket=packet([a,b]);
+assert.equal((await (await send(sheetPacket,await sign(sheetPacket),dayEnv)).json()).status,'checked');
+assert.equal(JSON.parse(get()[0].payload).sales,116000,'mesmo dia e mesmos valores não duplicam');
+now+=1000;
+const c=appDay('2026-12-07',23000,3000,10);
+assert.equal((await (await sendApplet([b,c])).json()).status,'checked');
+assert.equal(JSON.parse(get()[0].payload).sales,139000,'dia novo do aplicativo entra sem copiar para a planilha');
+const lastSafe=get()[0];
+now+=1000;
+const conflict=await sendApplet([{...b,sales:16001},c]);
+assert.equal((await conflict.json()).status,'conflict');
+assert.deepEqual(get()[0],lastSafe,'conflito conserva resumo publicado');
+now+=1000;
+assert.equal((await sendApplet([c])).status,503,'envio parcial não apaga um dia já conhecido');
+assert.deepEqual(get()[0],lastSafe);
+console.log('Barraca: dias repetidos contam uma vez; fechamento novo integra; divergências e versões incompletas preservam a publicação anterior.');
