@@ -1,0 +1,14 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+const [central,out]=process.argv.slice(2);
+if(!central||!out)throw Error('Uso: node server/sia-relay/build-cron.mjs CHECKOUT_CENTRAL ARQUIVO_SAIDA');
+const files=['vendor/barraca-diarias.js','vendor/barraca-legacy.js','vendor/barraca-business.js','vendor/estoque-legacy.js','vendor/estoque-fifo.js','integrated.js','barraca-sheet.js'];
+const input=await Promise.all(files.map(name=>readFile(resolve(central,'migration',name),'utf8')));
+const identity=await readFile(new URL('../google-identity.js',import.meta.url),'utf8');
+const cron=await readFile(new URL('./collector.mjs',import.meta.url),'utf8');
+const pushRaw=await readFile(new URL('./apps-push.mjs',import.meta.url),'utf8');
+const push='const acceptAppsPush=(()=>{\n'+pushRaw.replace('export async function acceptAppsPush','async function acceptAppsPush')+'\nreturn acceptAppsPush;\n})();';
+const worker=await readFile(new URL('./worker.mjs',import.meta.url),'utf8');
+const strip=s=>s.replace(/^import (?:\{[^}\n]+\} from )?['"][^'"]+['"];\s*$/gm,'');
+await writeFile(resolve(out),[...input,identity,strip(cron),strip(push),strip(worker)].join('\n;\n'));
+console.log('Bundle agendado criado.');
