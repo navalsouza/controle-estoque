@@ -1,0 +1,68 @@
+import '../google-identity.js';
+
+const sources={
+ 'https://central-financeira-5oc.pages.dev':{method:'PUT',aud:'813189699634-3q83oirrh1743qptn2i2ij9q9ud10r17.apps.googleusercontent.com'},
+ 'https://personal-financeiro.pages.dev':{method:'GET',aud:'813189699634-kavqlsrb1sa3m0aeb5anhahd2oqhh6ba.apps.googleusercontent.com'}
+};
+const period=/^20\d{2}-(0[1-9]|1[0-2])$/;
+const stamp=/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const fields=['sales','labor','expenses','cmv','operatingResult','purchases'];
+const amount=v=>Number.isSafeInteger(v)&&Math.abs(v)<=10**12;
+function validate(s,month,now){
+ if(!s||typeof s!=='object'||Object.keys(s).length!==9||s.format!=='central-personal-summary-v1'||s.month!==month||typeof s.exportedAt!=='string'||!stamp.test(s.exportedAt)||!Number.isFinite(Date.parse(s.exportedAt))||new Date(s.exportedAt).toISOString()!==s.exportedAt||Date.parse(s.exportedAt)>now+300000)throw Error('Resumo inválido.');
+ if(!['sales','labor','expenses','cmv'].every(k=>s[k]===null||amount(s[k])&&s[k]>=0)||!amount(s.purchases)||s.purchases<0||!(s.operatingResult===null||amount(s.operatingResult)))throw Error('Valores inválidos.');
+ if(s.sales===null?(s.labor!==null||s.expenses!==null):(s.labor===null||s.expenses===null))throw Error('Cobertura inválida.');
+ if(s.sales===null||s.cmv===null?s.operatingResult!==null:s.operatingResult!==s.sales-s.labor-s.expenses-s.cmv)throw Error('Resultado não confere.');
+ return {format:s.format,month,exportedAt:s.exportedAt,...Object.fromEntries(fields.map(k=>[k,s[k]]))};
+}
+async function readJson(req){
+ if(!req.headers.get('Content-Type')?.toLowerCase().startsWith('application/json')||!req.body)throw Error('Formato inválido.');
+ const reader=req.body.getReader();const decoder=new TextDecoder('utf-8',{fatal:true});let bytes=0,raw='';
+ while(true){const {value,done}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>4096){await reader.cancel();throw Error('Resumo excede o limite.');}raw+=decoder.decode(value,{stream:true})}
+ return JSON.parse(raw+decoder.decode());
+}
+export function createRelay({verify,now=Date.now}={}){
+ const identity=new Map();
+ const auth=verify||((token,aud)=>{
+  if(!identity.has(aud))identity.set(aud,globalThis.EstoqueGoogleIdentity.create({clientId:aud}));
+  return identity.get(aud).verify(token);
+ });
+ return {async fetch(req,env){
+  const origin=req.headers.get('Origin'),policy=origin&&Object.hasOwn(sources,origin)?sources[origin]:null;
+  const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Vary':'Origin',...(policy?{'Access-Control-Allow-Origin':origin}:{})};
+  const json=(status,data)=>Response.json(data,{status,headers});
+  const url=new URL(req.url),month=url.searchParams.get('month');
+  if(url.pathname!=='/v1/business-summary')return json(404,{error:'Rota inexistente.'});
+  if(!policy)return json(403,{error:'Origem não autorizada.'});
+  if(env.SIA_ENABLED!=='true'||!env.SIA_DB||!env.STOCK_ACCOUNTS)return json(503,{error:'Sincronização ainda não ativada.'});
+  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,'Access-Control-Allow-Methods':policy.method,'Access-Control-Allow-Headers':'Authorization, Content-Type'}});
+  if(req.method!==policy.method)return json(405,{error:'Método não permitido.'});
+  if(!month||url.searchParams.getAll('month').length!==1||!period.test(month))return json(400,{error:'Competência inválida.'});
+  const bearer=req.headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_.-]{1,8192})$/)?.[1];
+  if(!bearer)return json(401,{error:'Autenticação necessária.'});
+  let subject;
+  try{subject=(await auth(bearer,policy.aud)).subject;if(typeof subject!=='string'||!/^[-_a-zA-Z0-9]{1,80}$/.test(subject))throw Error();}
+  catch{return json(401,{error:'Sessão inválida.'});}
+  try{
+   const scope=await env.STOCK_ACCOUNTS.prepare('SELECT environment FROM stock_environment WHERE id=1').first();
+   if(scope?.environment!=='production')return json(503,{error:'Cadastro de origem indisponível.'});
+   const user=await env.STOCK_ACCOUNTS.prepare('SELECT role,active FROM stock_users WHERE subject=?').bind(subject).first();
+   if(user?.active!==1||user.role!=='admin')return json(403,{error:'Acesso administrativo necessário.'});
+   const db=env.SIA_DB;
+   const read=()=>db.prepare('SELECT observed_at,metrics,payload FROM sia_business_summary WHERE subject=? AND month=?').bind(subject,month).first();
+   if(req.method==='GET'){
+    const row=await read();
+    return row?json(200,{summary:validate(JSON.parse(row.payload),month,now())}):json(404,{error:'Resumo ainda indisponível.'});
+   }
+   let summary;try{summary=validate(await readJson(req),month,now());}catch{return json(400,{error:'Resumo inválido.'});}
+   const payload=JSON.stringify(summary),metrics=JSON.stringify(fields.map(k=>summary[k]));
+   // Serialize freshness checks in the database so concurrent browsers cannot replace newer data.
+   const write=await db.prepare('INSERT INTO sia_business_summary(subject, month, observed_at, metrics, payload) VALUES(?,?,?,?,?) ON CONFLICT(subject, month) DO UPDATE SET observed_at=excluded.observed_at, metrics=excluded.metrics, payload=CASE WHEN excluded.metrics=sia_business_summary.metrics THEN sia_business_summary.payload ELSE excluded.payload END WHERE excluded.observed_at>sia_business_summary.observed_at').bind(subject,month,summary.exportedAt,metrics,payload).run();
+   const row=await read();
+   if(!row)return json(503,{error:'Gravação não confirmada.'});
+   if(row.metrics===metrics)return json(200,{status:write.meta?.changes&&row.payload===payload?'saved':'unchanged',checkedAt:new Date(now()).toISOString()});
+   return json(409,{error:'Já existe um resumo mais recente ou conflitante.'});
+  }catch{return json(503,{error:'Sincronização indisponível.'});}
+ }};
+}
+export default createRelay();
