@@ -34,6 +34,11 @@ assert.equal((await (await call(central,'PUT','3q83.alice',newer)).json()).statu
 const delayed={...orig,sales:13000,operatingResult:7000,exportedAt:'2026-12-19T11:06:00.000Z'};
 assert.equal((await call(central,'PUT','3q83.alice',delayed)).status,409);
 assert.deepEqual((await (await call(personal,'GET','kavq.alice')).json()).summary,orig);
+assert.deepEqual((await (await call(central,'GET','3q83.alice')).json()).summary,orig);
+assert.equal((await call(central,'GET','3q83.bob')).status,404);
+assert.equal((await call(central,'GET','kavq.alice')).status,401);
+assert.equal((await call(central,'GET','3q83.staff')).status,403);
+assert.equal((await call(central,'OPTIONS')).headers.get('Access-Control-Allow-Methods'),'PUT, GET');
 assert.equal((await call(personal,'GET','kavq.bob')).status,404);
 const changed={...delayed,exportedAt:'2026-12-19T11:17:00.000Z'};
 assert.equal((await (await call(central,'PUT','3q83.alice',changed)).json()).status,'saved');

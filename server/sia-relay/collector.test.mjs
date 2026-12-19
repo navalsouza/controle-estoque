@@ -112,6 +112,15 @@ now+=1000;
 const c=appDay('2026-12-07',23000,3000,10);
 assert.equal((await (await sendApplet([b,c])).json()).status,'checked');
 assert.equal(JSON.parse(get()[0].payload).sales,139000,'dia novo do aplicativo entra sem copiar para a planilha');
+const readers=createSiaWorker({now:()=>now,verify:async(token,aud)=>{
+ assert.ok(token==='central-fixture'&&aud.includes('-3q83')||token==='personal-fixture'&&aud.includes('-kavq'));
+ return {subject:'fixture-admin'};
+}});
+for(const [origin,token] of [['https://central-financeira-5oc.pages.dev','central-fixture'],['https://personal-financeiro.pages.dev','personal-fixture']]){
+ const read=await readers.fetch(new Request('https://worker.invalid/v1/business-summary?month=2026-12',{headers:{Origin:origin,Authorization:'Bearer '+token}}),dayEnv);
+ assert.equal(read.status,200);
+ assert.equal((await read.json()).summary.sales,139000,'os dois apps recebem o fechamento combinado');
+}
 const lastSafe=get()[0];
 now+=1000;
 const conflict=await sendApplet([{...b,sales:16001},c]);

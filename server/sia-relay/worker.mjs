@@ -4,8 +4,8 @@ import {acceptAppsPush,consolidateBarraca} from './apps-push.mjs';
 import {normalizeDays,toPeriods,storeDays} from './barraca-days.mjs';
 
 const sources={
- 'https://central-financeira-5oc.pages.dev':{method:'PUT',aud:'813189699634-3q83oirrh1743qptn2i2ij9q9ud10r17.apps.googleusercontent.com'},
- 'https://personal-financeiro.pages.dev':{method:'GET',aud:'813189699634-kavqlsrb1sa3m0aeb5anhahd2oqhh6ba.apps.googleusercontent.com'}
+ 'https://central-financeira-5oc.pages.dev':{methods:['PUT','GET'],aud:'813189699634-3q83oirrh1743qptn2i2ij9q9ud10r17.apps.googleusercontent.com'},
+ 'https://personal-financeiro.pages.dev':{methods:['GET'],aud:'813189699634-kavqlsrb1sa3m0aeb5anhahd2oqhh6ba.apps.googleusercontent.com'}
 };
 const period=/^20\d{2}-(0[1-9]|1[0-2])$/;
 const stamp=/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -47,8 +47,8 @@ export function createRelay({verify,now=Date.now}={}){
   if(url.pathname!=='/v1/business-summary')return json(404,{error:'Rota inexistente.'});
   if(!policy)return json(403,{error:'Origem não autorizada.'});
   if(env.SIA_ENABLED!=='true'||!env.SIA_DB||!env.STOCK_ACCOUNTS)return json(503,{error:'Sincronização ainda não ativada.'});
-  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,'Access-Control-Allow-Methods':policy.method,'Access-Control-Allow-Headers':'Authorization, Content-Type'}});
-  if(req.method!==policy.method)return json(405,{error:'Método não permitido.'});
+  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,'Access-Control-Allow-Methods':policy.methods.join(', '),'Access-Control-Allow-Headers':'Authorization, Content-Type'}});
+  if(!policy.methods.includes(req.method))return json(405,{error:'Método não permitido.'});
   if(!month||url.searchParams.getAll('month').length!==1||!period.test(month))return json(400,{error:'Competência inválida.'});
   const bearer=req.headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_.-]{1,8192})$/)?.[1];
   if(!bearer)return json(401,{error:'Autenticação necessária.'});
