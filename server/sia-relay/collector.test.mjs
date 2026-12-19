@@ -130,3 +130,64 @@ now+=1000;
 assert.equal((await sendApplet([c])).status,503,'envio parcial não apaga um dia já conhecido');
 assert.deepEqual(get()[0],lastSafe);
 console.log('Barraca: dias repetidos contam uma vez; fechamento novo integra; divergências e versões incompletas preservam a publicação anterior.');
+
+// Simula o Apps Script agendado sem browser e o receptor real em um D1 fictício.
+const outboxEnv={...dayEnv,SIA_OUTBOX_ENABLED:'true'};
+const seq={id:'snap-7',hash:'f'.repeat(64),sequence:7};
+const d=appDay('2026-12-08',9000,1000,200);
+const queuedDaySet=[b,c,d];
+const metadata=['sia-outbox-row-v1',seq.sequence,seq.id,seq.hash];
+const propsMap=new Map([['SIA_BARRACA_OUTBOX_ID','private-fixture'],['SIA_APPS_PUSH_SECRET',secret]]);
+const props={getProperty:k=>propsMap.get(k)||null,setProperty:(k,v)=>propsMap.set(k,v)};
+const replies=[];
+let status=503,receipt={status:'checked'},posts=0,collision=false,sheetReads=0;
+const cryptoMod=await import('node:crypto');
+const batchVM=vm.createContext({
+ console,
+ ScriptApp:{getOAuthToken:()=> 'sheets-test-only'},
+ LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},
+ Utilities:{Charset:{UTF_8:'UTF_8'},formatDate:()=> '2026-12',computeHmacSha256Signature:(value,key)=>[...cryptoMod.createHmac('sha256',key).update(value).digest()]},
+ UrlFetchApp:{fetch(url,options){
+  const target=new URL(url);
+  if(target.origin==='https://sheets.googleapis.com'){
+   sheetReads++;assert.equal(options.method,'get');assert.equal(options.headers.Authorization,'Bearer sheets-test-only');
+   const range=decodeURIComponent(target.pathname.split('/').at(-1));
+   assert.ok(['Fila!A1:D10002','Fila!A3:F3'].includes(range));
+   const rows=range.endsWith('D10002')?[['formato','versao','arquivo','digest'],metadata,collision?[...metadata.slice(0,2),'other-id',metadata[3]]:metadata]:[[...metadata,new Date(now).toISOString(),JSON.stringify(queuedDaySet)]];
+   return {getResponseCode:()=>200,getContentText:()=>JSON.stringify({majorDimension:'ROWS',values:rows})};
+  }
+  posts++;
+  assert.equal(target.pathname,'/v1/barraca/scheduled');
+  assert.equal(options.headers.Authorization,undefined);
+  const request=JSON.parse(options.payload);
+  assert.equal(request.format,'sia-barraca-outbox-daily-v1');
+  assert.deepEqual(request.version,seq);assert.deepEqual(request.days,queuedDaySet);
+  replies.push({raw:options.payload,hmac:options.headers['X-SIA-Signature']});
+  return {getResponseCode:()=>status,getContentText:()=>JSON.stringify(receipt)};
+ }}
+});
+vm.runInContext(readFileSync(new URL('./apps-script.gs',import.meta.url),'utf8'),batchVM);
+now+=5000;
+assert.throws(()=>batchVM.coletarFilaBarracaSia_(props,new Date(now)),/ainda não confirmada/);
+assert.equal(propsMap.has('SIA_BARRACA_OUTBOX_CURSOR'),false);
+const pending=replies.at(-1);
+assert.equal((await send(pending.raw,pending.hmac,dayEnv)).status,503,'flag desativada preserva a produção anterior');
+assert.equal((await send(pending.raw,'cd'.repeat(32),outboxEnv)).status,401,'sem assinatura não há envio');
+const published=await send(pending.raw,pending.hmac,outboxEnv);
+assert.equal(published.status,200);
+receipt=await published.json();assert.equal(receipt.status,'checked');
+assert.equal(JSON.parse(get()[0].payload).sales,148000,'o dia enfileirado entra uma vez, sem duplicar dias da planilha');
+assert.equal((await (await send(pending.raw,pending.hmac,outboxEnv)).json()).saved,0);
+status=200;
+assert.equal(batchVM.coletarFilaBarracaSia_(props,new Date(now)).status,'checked');
+assert.deepEqual(JSON.parse(propsMap.get('SIA_BARRACA_OUTBOX_CURSOR')),seq);
+assert.equal(batchVM.coletarFilaBarracaSia_(props,new Date(now+15000)).status,'unchanged');
+assert.equal(posts,2);
+assert.equal(sheetReads,5);
+collision=true;
+assert.throws(()=>batchVM.coletarFilaBarracaSia_(props,new Date(now)),/divergentes/);
+assert.equal(posts,2,'conflito na fila não escreve no canal');
+const previous=await direct.fetch(new Request('https://worker.invalid/v1/barraca/closing',{method:'PUT',headers:{Origin:'https://controle-barraca.pages.dev',Authorization:'Bearer fixture-admin','Content-Type':'application/json'},body:packet(queuedDaySet)}),outboxEnv);
+assert.equal(previous.status,503,'modo de fila exclui o produtor direto concorrente');
+assert.equal(JSON.parse(get()[0].payload).sales,148000);
+console.log('Fila agendada: sem navegador, versão confirmada, retomada após falha, deduplicação e dados anteriores protegidos.');
