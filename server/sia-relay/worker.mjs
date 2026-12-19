@@ -52,7 +52,7 @@ export function createRelay({verify,now=Date.now}={}){
    const read=()=>db.prepare('SELECT observed_at,metrics,payload FROM sia_business_summary WHERE subject=? AND month=?').bind(subject,month).first();
    if(req.method==='GET'){
     const row=await read();
-    return row?json(200,{summary:validate(JSON.parse(row.payload),month,now())}):json(404,{error:'Resumo ainda indisponível.'});
+    return row?json(200,{summary:validate(JSON.parse(row.payload),month,now()),observedAt:row.observed_at}):json(404,{code:'summary_missing',error:'Resumo ainda indisponível.'});
    }
    let summary;try{summary=validate(await readJson(req),month,now());}catch{return json(400,{error:'Resumo inválido.'});}
    const payload=JSON.stringify(summary),metrics=JSON.stringify(fields.map(k=>summary[k]));
