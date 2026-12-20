@@ -90,6 +90,7 @@ function createClosingIngress(verify,now){
   if(env.SIA_ENABLED!=='true'||env.SIA_DAILY_ENABLED!=='true'||!env.SIA_DB||!env.STOCK_ACCOUNTS)return json(503,'disabled');
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,'Access-Control-Allow-Methods':'PUT','Access-Control-Allow-Headers':'Authorization, Content-Type'}});
   if(req.method!=='PUT')return json(405,'method');
+  if(env.SIA_OUTBOX_ENABLED==='true')return json(503,'outbox_mode');
   const token=req.headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_.-]{1,8192})$/)?.[1];
   if(!token)return json(401,'authorization');
   let subject;

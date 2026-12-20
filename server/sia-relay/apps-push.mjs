@@ -26,20 +26,30 @@ export async function acceptAppsPush(req,env,{now=Date.now(),write}){
  try{payload=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{return deny(400,'format');}
  const stamp=typeof payload?.collectedAt==='string'?Date.parse(payload.collectedAt):NaN;
  if(!Number.isFinite(stamp)||Math.abs(now-stamp)>300000||new Date(stamp).toISOString()!==payload.collectedAt)return deny(400,'expired');
- const periods=toPeriods(stamp),daily=payload.format==='sia-barraca-daily-v2';
+ const periods=toPeriods(stamp),app=payload.format==='sia-barraca-outbox-daily-v1',daily=app||payload.format==='sia-barraca-daily-v2';
+ if(app&&env.SIA_OUTBOX_ENABLED!=='true')return deny(503,'outbox_disabled');
+ if(app){
+  const v=payload.version;
+  if(!v||Object.keys(v).length!==3||typeof v.id!=='string'||!/^[A-Za-z0-9_-]{1,160}$/.test(v.id)||!hm.test(v.hash||'')||!Number.isSafeInteger(v.sequence)||v.sequence<1||v.sequence>10000)return deny(400,'version');
+ }
  if(!daily&&env.SIA_DAILY_ENABLED==='true'){
   const ready=await env.SIA_DB.prepare("SELECT observed_at FROM sia_barraca_days WHERE subject=? AND source='sheet'").bind(env.SIA_SYNC_OWNER_SUB).first();
   if(ready)return deny(409,'daily_required');
  }
  if(daily&&env.SIA_DAILY_ENABLED!=='true')return deny(503,'daily_disabled');
- if(Object.keys(payload).length!==3)return deny(400,'format');
+ if(Object.keys(payload).length!==(app?4:3))return deny(400,'format');
  if(!daily&&(payload.format!=='sia-barraca-monthly-v1'||!Array.isArray(payload.months)||!payload.months.length||payload.months.length>2))return deny(400,'format');
  if(!daily&&(new Set(payload.months.map(row=>row?.month)).size!==payload.months.length||!payload.months.every(x=>x&&Object.keys(x).length===4&&period.test(x.month)&&periods.includes(x.month)&&[x.sales,x.labor,x.expenses].every(safeInt))))return deny(400,'format');
  let rows;
  if(daily)try{rows=normalizeDays(payload.days,periods);}catch{return deny(400,'format');}
  try{
   let batch={ready:true,months:payload.months,conflicts:[]};
-  if(daily)batch=await storeDays(env.SIA_DB,env.SIA_SYNC_OWNER_SUB,'sheet',payload.collectedAt,rows,periods);
+  if(app){
+   const scope=await env.STOCK_ACCOUNTS.prepare('SELECT environment FROM stock_environment WHERE id=1').first();
+   const operator=await env.STOCK_ACCOUNTS.prepare('SELECT role,active FROM stock_users WHERE subject=?').bind(env.SIA_SYNC_OWNER_SUB).first();
+   if(scope?.environment!=='production'||operator?.role!=='admin'||operator.active!==1)return deny(403,'owner_unavailable');
+  }
+  if(daily)batch=await storeDays(env.SIA_DB,env.SIA_SYNC_OWNER_SUB,app?'app':'sheet',payload.collectedAt,rows,periods);
   return await consolidateBarraca(env,env.SIA_SYNC_OWNER_SUB,payload.collectedAt,batch,write);
  }catch{return deny(503,'sources_unavailable');}
 }
