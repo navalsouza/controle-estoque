@@ -67,16 +67,28 @@ const check=async(text)=>p.locator('#driveStatus').filter({hasText:text}).waitFo
 try{
  await p.clock.install({time:new Date('2026-12-20T04:00:00Z')});
  await p.goto(origin+'/production/stock.html');
+ const top=p.locator('#authPanel #driveConnect');
+ assert.equal(await top.count(),1);
+ assert.equal(await top.isDisabled(),true);
+ assert.equal(await top.innerText(),'Drive desconectado');
+ assert.equal(await top.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(180, 35, 24)');
  await login();
+ assert.equal(await top.isEnabled(),true);
  assert.equal(await p.locator('#driveAuto').isChecked(),false);
  assert.equal(await p.evaluate(()=>window.oauthRequests?.length??0),0);
  await p.evaluate(()=>window.testDriveEmail='wrong@example.invalid');
  await p.locator('#driveAuto').check();
  await check('Vinculação não aprovada');
+ assert.match(await p.locator('#driveTopStatus').innerText(),/Vinculação não aprovada/);
+ assert.equal(await top.getAttribute('data-connection'),'disconnected');
  assert.equal(await p.evaluate(()=>window.driveSends?.length??0),0);
  await p.evaluate(()=>window.testDriveEmail='owner@example.invalid');
  await p.locator('#driveConnect').click();
  await check('Backup conferido');
+ assert.equal(await top.innerText(),'Drive conectado');
+ assert.equal(await top.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(21, 115, 71)');
+ await top.click();
+ assert.equal(await p.locator('#backupPanel').isVisible(),true);
  assert.deepEqual(await p.evaluate(()=>window.driveSends),[true]);
  const requests=await p.evaluate(()=>window.oauthRequests);
  assert.deepEqual(requests.at(-1),{hint:'owner@example.invalid',prompt:'',scope:'https://www.googleapis.com/auth/drive.file'});
@@ -86,6 +98,8 @@ try{
  assert.deepEqual(await p.evaluate(()=>window.driveSends),[true,false]);
  await p.reload();await login();
  await check('Reconecte o Drive');
+ assert.equal(await top.getAttribute('data-connection'),'disconnected');
+ assert.equal(await top.innerText(),'Reconectar Drive');
  assert.equal(await p.locator('#driveAuto').isChecked(),true);
  assert.equal(await p.evaluate(()=>window.oauthRequests?.length??0),0);
  assert.match(await p.locator('#driveLast').innerText(),/Brasília/);
@@ -96,6 +110,14 @@ try{
  await p.locator('#driveAuto').uncheck();await check('desativado');
  await p.clock.fastForward(301000);
  assert.deepEqual(await p.evaluate(()=>window.driveSends),[false]);
+ await p.clock.fastForward(3_600_000);
+ await p.waitForFunction(()=>document.getElementById('driveConnect').dataset.connection==='disconnected');
+ assert.equal(await top.isEnabled(),true);
+ for(const width of [390,320]){
+  await p.setViewportSize({width,height:820});
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Indicador gerou rolagem horizontal no celular.');
+  assert.ok(await top.isVisible());
+ }
  subject='other-test-admin';
  await p.reload();await login();
  assert.equal(await p.locator('#driveAuto').isChecked(),false);
@@ -103,6 +125,7 @@ try{
  role='staff';
  await p.reload();await login();
  assert.equal(await p.locator('#navBackup').isVisible(),false);
+ assert.equal(await top.isVisible(),false);
  assert.deepEqual(unexpected,[]);
  console.log('Ativação, reconexão, cópia inicial, deduplicação, pausa, conta e permissões conferidas com dados fictícios.');
 }finally{await cl.close();await browser.close()}
