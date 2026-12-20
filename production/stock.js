@@ -17,7 +17,7 @@ async function call(action,input={}){
  if(res.status===401){reset();throw Error('Sessão expirada. Entre novamente.')}
  if(!res.ok)throw Error((data.error||'Operação indisponível')+' (HTTP '+res.status+')');return data;
 }
-function reset(){resetPush();resetPreferences();$('search').value='';$('filter').value='todos';clearExport();$('navExport').hidden=true;resetNotices();clearHistory();$('stockAlert').hidden=true;$('stockAlertText').textContent='';$('stockAlertShopping').hidden=true;clearShopping();$('navShopping').hidden=true;clearFinance();$('navFinance').hidden=true;writable=false;stopDrive();verifiedEmail=null;stopScan();$('scanCode').value='';$('scanStatus').textContent='';epoch++;token=null;profile=null;products=[];revision=null;photos=new Map();cart=new Map();purchaseCart.clear();invoiceProtection=false;sharedAliases=null;aliasRevision=null;clearPurchaseImport();pending=null;editing=null;editorRevision=null;busy=false;staff=[];settleItems=[];$('userSelect').replaceChildren();$('settleSelect').replaceChildren();$('settlePanel').hidden=true;$('userSubject').value='';$('userName').value='';$('workspace').hidden=true;$('logout').hidden=true;$('locked').hidden=false;$('profile').textContent='';$('catalog').replaceChildren();$('cart').replaceChildren();$('query').textContent='';$('backupStatus').textContent='';$('retentionStatus').textContent='';$('retentionResult').replaceChildren();$('retentionResult').hidden=true;$('editor').hidden=true;$('entryPanel').hidden=true;clearEntryDraft();$('entryProduct').replaceChildren();$('photoFile').value='';$('photoCamera').value='';$('verifyFile').value='';renderPending()}
+function reset(){resetPush();resetPreferences();$('search').value='';$('filter').value='todos';clearExport();$('navExport').hidden=true;resetNotices();clearHistory();$('stockAlert').hidden=true;$('stockAlertText').textContent='';$('stockAlertShopping').hidden=true;clearShopping();$('navShopping').hidden=true;clearFinance();$('navFinance').hidden=true;writable=false;verifiedEmail=null;stopDrive();stopScan();$('scanCode').value='';$('scanStatus').textContent='';epoch++;token=null;profile=null;renderDrive();products=[];revision=null;photos=new Map();cart=new Map();purchaseCart.clear();invoiceProtection=false;sharedAliases=null;aliasRevision=null;clearPurchaseImport();pending=null;editing=null;editorRevision=null;busy=false;staff=[];settleItems=[];$('userSelect').replaceChildren();$('settleSelect').replaceChildren();$('settlePanel').hidden=true;$('userSubject').value='';$('userName').value='';$('workspace').hidden=true;$('logout').hidden=true;$('locked').hidden=false;$('profile').textContent='';$('catalog').replaceChildren();$('cart').replaceChildren();$('query').textContent='';$('backupStatus').textContent='';$('retentionStatus').textContent='';$('retentionResult').replaceChildren();$('retentionResult').hidden=true;$('editor').hidden=true;$('entryPanel').hidden=true;clearEntryDraft();$('entryProduct').replaceChildren();$('photoFile').value='';$('photoCamera').value='';$('verifyFile').value='';renderPending()}
 const pendingPanel=el('div',undefined,'note');pendingPanel.hidden=true;const pendingText=el('p'),retry=el('button','Repetir mesma solicitação'),discard=el('button','Descartar após conferir','secondary');pendingPanel.append(pendingText,retry,discard);$('status').after(pendingPanel);
 function renderPending(){pendingPanel.hidden=!pending||!profile;pendingText.textContent=pending?'Existe uma operação sem confirmação ('+pending.action+'). Consulte o saldo/histórico antes de repetir ou descartar. Nenhuma nova gravação será iniciada.':'';retry.disabled=busy;discard.disabled=busy;updateEntryContext();renderPurchaseCart()}
 function task(fn){return async()=>{if(busy)return;const n=epoch;busy=true;renderPending();try{await fn()}catch(e){if(n===epoch||!token)status(e.message)}finally{if(n===epoch){busy=false;renderPending()}}}}
@@ -373,10 +373,14 @@ function readDrivePrefs(){
  if(driveWanted)driveStatus('Backup automático ativado. Reconecte o Drive para retomar nesta sessão.');
 }
 function renderDrive(){
- const connected=!!drive?.connected();
+ const allowed=!!admin()&&!!verifiedEmail,connected=allowed&&!!drive?.connected(),button=$('driveConnect');
+ const label=connected?'Drive conectado':!allowed?'Drive desconectado':driveWork?'Conectando Drive…':driveWanted?'Reconectar Drive':'Conectar Drive';
+ if(button.textContent!==label)button.textContent=label;
+ button.dataset.connection=connected?'connected':'disconnected';
+ button.title=connected?'Abrir opções de backup':allowed?'Conectar o Drive da conta administrativa':'Entre com a conta administrativa para conectar';
+ button.hidden=!!profile&&!allowed;
+ button.disabled=!allowed||driveWork;
  $('driveAuto').checked=driveWanted;
- $('driveConnect').textContent=connected?'Drive conectado':driveWanted?'Reconectar Drive':'Conectar Drive';
- $('driveConnect').disabled=connected||driveWork;
  $('driveAuto').disabled=driveWork;
  $('driveSend').disabled=!connected||driveWork;
  $('driveVerify').disabled=!connected||driveWork;
@@ -386,10 +390,13 @@ function renderDrive(){
 function stopDrive(){
  if(driveTimer!==null)clearInterval(driveTimer);
  driveTimer=null;drive?.disconnect();drive=null;driveWanted=false;driveLastAt=null;driveFirst=false;driveNext=0;driveWork=false;drivePaused=false;
- renderDrive();driveStatus('Drive desconectado.');
+ renderDrive();driveTopStatus('');driveStatus('Drive desconectado.');
 }
 function driveSetup(){if(!admin()||!verifiedEmail)throw Error('Administrador não identificado.');if(!drive){const email=verifiedEmail,auth=globalThis.EstoqueGoogleAuth.create({clientId:client,origin:'https://controle-estoque-2u3.pages.dev'});drive=globalThis.EstoqueProductionBackup.create({auth,call,digest,validate,approveAccount:a=>admin()&&verifiedEmail===email&&a.email.toLowerCase()===email.toLowerCase()})}return drive}
 const driveStatus=s=>{$('driveStatus').textContent=s};
+function driveTopStatus(s){
+ const line=$('driveTopStatus');line.textContent=s;line.hidden=!s;
+}
 async function onDrive(operation){
  if(driveWork)return false;
  const d=driveSetup(),n=epoch;driveWork=true;renderDrive();
@@ -443,12 +450,19 @@ async function maybeDrive(){
  });
 }
 async function connectDrive(){
- if(!admin()||driveWork)return;
+ if(!admin()||!verifiedEmail||driveWork)return;
+ const initialEpoch=epoch;
+ driveTopStatus('Aguardando autorização do Google…');
  driveStatus('Aguardando autorização do Google…');
  const ok=await onDrive(async(d,valid)=>{await d.connect(verifiedEmail);if(valid())driveStatus('Drive conectado à conta administrativa.')});
+ if(initialEpoch!==epoch)return;
+ driveTopStatus(ok?'':$('driveStatus').textContent);
  if(ok&&driveWanted){drivePaused=false;armDrive()}
 }
-$('driveConnect').onclick=()=>void connectDrive();
+$('driveConnect').onclick=()=>{
+ if(admin()&&drive?.connected()){openPanel('backupPanel');return}
+ void connectDrive();
+};
 $('driveDisconnect').onclick=()=>{
  if(!admin())return;
  driveWanted=false;rememberDrive();
@@ -470,7 +484,8 @@ $('driveAuto').onchange=()=>{
  }
  if(drive?.connected())armDrive();else void connectDrive();
 };
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)void maybeDrive()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderDrive();void maybeDrive()}});
+setInterval(()=>{if(drive&&!document.hidden)renderDrive()},10_000);
 window.addEventListener('online',()=>void maybeDrive());
 window.addEventListener('pagehide',stopDrive);
 window.addEventListener('pageshow',e=>{if(e.persisted&&admin())readDrivePrefs()});
@@ -804,7 +819,7 @@ $('prefSave').onclick=()=>{if(!profile?.active||$('preferencesPanel').hidden)ret
  applyPreferences();updateMonitor();$('prefStatus').textContent=P.write(local(),prefKey,prefs)?'Preferências salvas neste dispositivo.':'Preferências aplicadas à sessão; armazenamento local indisponível.';renderPreferences()
 };
 $('prefReset').onclick=()=>{if(!profile?.active||$('preferencesPanel').hidden)return;prefs={...P.defaults};const ok=P.remove(local(),prefKey);applyPreferences();updateMonitor();renderPreferences();$('prefStatus').textContent=ok?'Preferências restauradas.':'Padrões aplicados à sessão; não foi possível remover o armazenamento local.'};
-async function login(r){if(logoutRunning||profile?.active)return;reset();token=r.credential;const n=epoch;try{const d=await call('identity');if(n!==epoch)return;profile=d.profile;verifiedEmail=d.email||null;$('logout').hidden=false;$('profile').textContent=profile?.username||'Conta não vinculada';if(!profile){status('Conta não vinculada. Identificador verificado: '+d.subject+' — informe somente ao administrador.');return}writable=d.operations==='enabled';if((!writable&&d.operations!=='read-only')||!profile.active){status('Conta consultada. Operações ainda bloqueadas ou perfil não autorizado.');return}try{const raw=sessionStorage.getItem(key());pending=raw?JSON.parse(raw):null}catch{pending=null}renderPending();$('locked').hidden=true;$('workspace').hidden=false;$('newProduct').hidden=!writable||!admin();$('openEntry').hidden=!writable||!(admin()||can('compras'));$('scanStart').hidden=!writable;$('scanStop').hidden=!writable;$('scanAdd').hidden=!writable;$('scanCode').disabled=!writable;$('navExport').hidden=!admin();$('navShopping').hidden=!admin();$('navFinance').hidden=!admin();$('navBackup').hidden=!admin();$('navUsers').hidden=!writable||!admin();$('navStock').hidden=!can('estoque');$('history').hidden=!can('historico');$('movementNotices').hidden=!can('historico');$('reports').hidden=!can('relatorios');$('reimbursements').hidden=!(admin()||profile.reimbursable);$('navHistory').hidden=$('history').hidden&&$('reports').hidden&&$('reimbursements').hidden;const k=await P.accountKey(profile.subject);if(n!==epoch)return;prefKey=k;prefs=P.read(local(),prefKey);readDrivePrefs();applyPreferences();$('navPreferences').hidden=false;
+async function login(r){if(logoutRunning||profile?.active)return;reset();token=r.credential;const n=epoch;try{const d=await call('identity');if(n!==epoch)return;profile=d.profile;verifiedEmail=d.email||null;renderDrive();$('logout').hidden=false;$('profile').textContent=profile?.username||'Conta não vinculada';if(!profile){status('Conta não vinculada. Identificador verificado: '+d.subject+' — informe somente ao administrador.');return}writable=d.operations==='enabled';if((!writable&&d.operations!=='read-only')||!profile.active){status('Conta consultada. Operações ainda bloqueadas ou perfil não autorizado.');return}try{const raw=sessionStorage.getItem(key());pending=raw?JSON.parse(raw):null}catch{pending=null}renderPending();$('locked').hidden=true;$('workspace').hidden=false;$('newProduct').hidden=!writable||!admin();$('openEntry').hidden=!writable||!(admin()||can('compras'));$('scanStart').hidden=!writable;$('scanStop').hidden=!writable;$('scanAdd').hidden=!writable;$('scanCode').disabled=!writable;$('navExport').hidden=!admin();$('navShopping').hidden=!admin();$('navFinance').hidden=!admin();$('navBackup').hidden=!admin();$('navUsers').hidden=!writable||!admin();$('navStock').hidden=!can('estoque');$('history').hidden=!can('historico');$('movementNotices').hidden=!can('historico');$('reports').hidden=!can('relatorios');$('reimbursements').hidden=!(admin()||profile.reimbursable);$('navHistory').hidden=$('history').hidden&&$('reports').hidden&&$('reimbursements').hidden;const k=await P.accountKey(profile.subject);if(n!==epoch)return;prefKey=k;prefs=P.read(local(),prefKey);readDrivePrefs();applyPreferences();$('navPreferences').hidden=false;
 const start=P.allowedStart(prefs.start,prefAccess());openPanel(({stock:'stockPanel',history:'historyPanel',finance:'financePanel',shopping:'shoppingPanel'})[start]||'historyPanel');status(writable?'Identidade e acesso confirmados.':'Validação — somente leitura. Entradas e retiradas bloqueadas.');await refresh();if(n!==epoch)return;if(start==='finance')await loadFinance();else if(start==='shopping')await loadShopping();if(n===epoch)updateMonitor()}catch(e){if(n===epoch)status(e.message)}}
 // Presentation preference only; no account or inventory data is stored here.
 applyPreferences();
