@@ -12,13 +12,13 @@ function create({clientId,origin,getOrigin=()=>location.origin,gis=()=>window.go
  function getToken(){status();return token}
  function getAccount(){status();return account?.id||null}
  function disconnect(){attempt++;token=null;expires=0;account=null;busy=false;notify(status())}
- function connect({identify,approve=async()=>true}){
+ function connect({identify,approve=async()=>true,hint=null}){
   check(!busy,'Autorização em andamento.');check(getOrigin()===origin,'Origem mudou.');
   const g=gis();check(g&&typeof g.initTokenClient==='function'&&typeof g.hasGrantedAllScopes==='function','Autorização Google não carregada.');
   disconnect();const seq=++attempt;busy=true;notify(status());
   return new Promise((resolve,reject)=>{
    const fail=e=>{if(seq!==attempt){reject(Error('Autorização cancelada.'));return}disconnect();reject(e instanceof Error?e:Error(String(e)))};
-   try{g.initTokenClient({client_id:clientId,scope,include_granted_scopes:false,
+   try{g.initTokenClient({client_id:clientId,scope,include_granted_scopes:false,...(hint?{hint}:{}),
     callback:async r=>{if(seq!==attempt){reject(Error('Autorização cancelada.'));return}try{
      check(!r.error&&typeof r.access_token==='string'&&r.access_token&&g.hasGrantedAllScopes(r,scope),'Permissão Drive não concedida.');
      const seconds=Number(r.expires_in);check(Number.isFinite(seconds)&&seconds>30,'Validade de autorização insuficiente.');
@@ -29,7 +29,7 @@ function create({clientId,origin,getOrigin=()=>location.origin,gis=()=>window.go
      account={id:a.id,email:a.email};busy=false;notify(status());resolve({...account});
     }catch(e){fail(e)}},
     error_callback:e=>fail(Error('Autorização Google não concluída: '+(e?.type||'pop-up')))
-   }).requestAccessToken({prompt:'select_account'})}catch(e){fail(e)}
+   }).requestAccessToken({prompt:hint?'':'select_account'})}catch(e){fail(e)}
   })
  }
  return {connect,disconnect,getToken,getAccount,status};

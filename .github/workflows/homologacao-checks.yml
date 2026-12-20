@@ -98,6 +98,8 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Validar interface em navegador com dados fictícios
         run: node tests/production-browser-regression.mjs
+      - name: Validar backup automático no navegador com Drive fictício
+        run: node tests/production-drive-browser.mjs
       - name: Validar instalação PWA e isolamento offline
         run: node tests/production-pwa-regression.mjs
       - name: Validar OCR real em imagem sintética isolada

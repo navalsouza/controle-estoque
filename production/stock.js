@@ -352,18 +352,128 @@ $('retentionPreview').onclick=task(async()=>{
  }catch(e){if(n===epoch&&admin())$('retentionStatus').textContent=e.message}
 });
 $('backupStock').onclick=task(()=>download('backup'));$('backupFull').onclick=task(()=>download('recoveryBackup'));$('backupPhotos').onclick=task(()=>download('photoBackup'));$('verifyFile').onchange=task(async()=>{const f=$('verifyFile').files[0];if(!f||f.size>6000000)throw Error('Arquivo ausente ou grande demais.');const e=JSON.parse(await f.text());if(e.format!=='estoque-producao-envelope-v1'||await digest(JSON.stringify(e.backup))!==e.hash)throw Error('Hash do arquivo não confere.');const kind=validate(e.backup);$('backupStatus').textContent='Backup de '+kind+' íntegro e estrutura validada. Nenhum dado restaurado.'});
-function stopDrive(){if(driveTimer!==null)clearInterval(driveTimer);driveTimer=null;drive?.disconnect();drive=null;$('driveAuto').checked=false;$('driveStatus').textContent='Drive desconectado.'}
+const driveEvery=300_000;
+let driveWanted=false,driveLastAt=null,driveFirst=false,driveNext=0,driveWork=false,drivePaused=false;
+function drivePrefs(){
+ if(!admin()||!prefKey)return null;
+ return prefKey+'.drive-auto.v1';
+}
+function rememberDrive(){
+ const k=drivePrefs();if(!k)return;
+ try{local()?.setItem(k,JSON.stringify({auto:driveWanted,first:driveWanted&&driveFirst,last:driveLastAt}))}catch{}
+}
+function readDrivePrefs(){
+ const k=drivePrefs();
+ if(!k)return;try{
+  const saved=JSON.parse(local()?.getItem(k)??'null');
+  driveWanted=saved?.auto===true;driveFirst=driveWanted&&saved?.first===true;
+  driveLastAt=Number.isSafeInteger(saved?.last)&&saved.last>0&&saved.last<=Date.now()?saved.last:null;
+ }catch{}
+ renderDrive();
+ if(driveWanted)driveStatus('Backup automático ativado. Reconecte o Drive para retomar nesta sessão.');
+}
+function renderDrive(){
+ const connected=!!drive?.connected();
+ $('driveAuto').checked=driveWanted;
+ $('driveConnect').textContent=connected?'Drive conectado':driveWanted?'Reconectar Drive':'Conectar Drive';
+ $('driveConnect').disabled=connected||driveWork;
+ $('driveAuto').disabled=driveWork;
+ $('driveSend').disabled=!connected||driveWork;
+ $('driveVerify').disabled=!connected||driveWork;
+ $('driveDisconnect').disabled=!connected&&(!drive||!driveWork);
+ $('driveLast').textContent=driveLastAt?'Última verificação concluída: '+new Date(driveLastAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+' (Brasília)':'';
+}
+function stopDrive(){
+ if(driveTimer!==null)clearInterval(driveTimer);
+ driveTimer=null;drive?.disconnect();drive=null;driveWanted=false;driveLastAt=null;driveFirst=false;driveNext=0;driveWork=false;drivePaused=false;
+ renderDrive();driveStatus('Drive desconectado.');
+}
 function driveSetup(){if(!admin()||!verifiedEmail)throw Error('Administrador não identificado.');if(!drive){const email=verifiedEmail,auth=globalThis.EstoqueGoogleAuth.create({clientId:client,origin:'https://controle-estoque-2u3.pages.dev'});drive=globalThis.EstoqueProductionBackup.create({auth,call,digest,validate,approveAccount:a=>admin()&&verifiedEmail===email&&a.email.toLowerCase()===email.toLowerCase()})}return drive}
 const driveStatus=s=>{$('driveStatus').textContent=s};
-async function sendDrive(initial){const d=driveSetup(),n=epoch;if(!d.connected())throw Error('Conecte o Drive.');if(pending)throw Error('Confira a operação pendente antes do backup.');const r=await d.send({initial});if(n===epoch&&d===drive)driveStatus('Estoque: '+r.stock.status+' · Fotos: '+r.photos.status+' · '+new Date().toLocaleString('pt-BR')+'\nIntegridade conferida.')}
-$('driveConnect').onclick=task(async()=>{const d=driveSetup(),n=epoch;await d.connect();if(n===epoch&&d===drive)driveStatus('Drive conectado à conta administrativa.')});
-$('driveDisconnect').onclick=()=>stopDrive();
-$('driveSend').onclick=task(async()=>{if(!confirm('Enviar cópias privadas do estoque e das fotos ao Drive desta conta, sem substituir versões anteriores?'))return;await sendDrive(true)});
-$('driveVerify').onclick=task(async()=>{const d=driveSetup(),n=epoch,r=await d.verify();if(n===epoch&&d===drive)driveStatus('Estoque: '+(r.stock.exact?'atualizado':'cópia anterior válida')+'\nFotos: '+(r.photos.exact?'atualizadas':'cópia anterior válida')+'\nNenhum dado restaurado.')});
-$('driveAuto').onchange=()=>{if(driveTimer!==null)clearInterval(driveTimer);driveTimer=null;if(!$('driveAuto').checked)return;if(!admin()||!drive?.connected()){ $('driveAuto').checked=false;driveStatus('Conecte o Drive e envie a primeira cópia manualmente.');return}
- driveStatus('Backup automático ativo nesta página. Primeira cópia deve existir para ambos os tipos.');
- driveTimer=setInterval(async()=>{if(busy||pending||document.hidden)return;if(!drive?.connected()){stopDrive();driveStatus('Autorização expirada. Reconecte o Drive.');return}await task(async()=>{try{await sendDrive(false)}catch(e){if(driveTimer!==null)clearInterval(driveTimer);driveTimer=null;$('driveAuto').checked=false;driveStatus('Automático pausado: '+e.message)}})()},300000)};
+async function onDrive(operation){
+ if(driveWork)return false;
+ const d=driveSetup(),n=epoch;driveWork=true;renderDrive();
+ try{await operation(d,()=>n===epoch&&d===drive&&!!admin());return n===epoch&&d===drive}
+ catch(e){if(n===epoch&&d===drive)driveStatus(e.message);return false}
+ finally{if(n===epoch&&d===drive){driveWork=false;renderDrive()}}
+}
+async function sendDrive(d,valid,initial){
+ if(!valid()||!d.connected())throw Error('Conecte o Drive.');
+ if(pending)throw Error('Confira a operação pendente antes do backup.');
+ async function writeIfCurrent(){
+  if(!valid()||!d.connected())throw Error('A conexão mudou.');
+  if(pending)throw Error('Confira a operação pendente antes do backup.');
+  return d.send({initial});
+ }
+ const k=drivePrefs();
+ const r=k&&navigator.locks
+  ?await navigator.locks.request(k,{ifAvailable:true},lock=>lock?writeIfCurrent():null)
+  :await writeIfCurrent();
+ if(!valid())return false;
+ if(!r){driveStatus('Outra aba está verificando o backup. O app tentará de novo.');return false}
+ driveLastAt=Date.now();rememberDrive();
+ const saved=[r.stock,r.photos].some(x=>x.status==='saved');
+ driveStatus(saved?'Backup conferido: estoque e fotos.':'Estoque e fotos sem mudanças. Nenhuma cópia duplicada.');
+ return true;
+}
+function armDrive(){
+ if(driveTimer===null)driveTimer=setInterval(maybeDrive,15_000);
+ driveNext=0;void maybeDrive();
+}
+async function maybeDrive(){
+ if(!driveWanted||drivePaused||!admin()||busy||driveWork||pending||document.hidden||navigator.onLine===false||Date.now()<driveNext)return;
+ if(!drive?.connected()){
+  if(driveTimer!==null)clearInterval(driveTimer);driveTimer=null;
+  renderDrive();driveStatus('Reconecte o Drive para retomar o backup automático.');
+  return;
+ }
+ driveNext=Date.now()+driveEvery;
+ await onDrive(async(d,valid)=>{
+  try{
+   const first=driveFirst;
+   driveStatus('Verificando backup do estoque e das fotos…');
+   const sent=await sendDrive(d,valid,first);
+   if(valid()){if(sent){driveFirst=false;rememberDrive()}else driveNext=Date.now()+30_000}
+  }catch(e){
+   if(!valid())return;
+   if(d.connected())drivePaused=true;
+   if(driveTimer!==null)clearInterval(driveTimer);driveTimer=null;
+   driveStatus('Backup automático pausado. '+e.message+(d.connected()?' Desative e ative para tentar de novo.':' Reconecte o Drive.'));
+  }
+ });
+}
+async function connectDrive(){
+ if(!admin()||driveWork)return;
+ driveStatus('Aguardando autorização do Google…');
+ const ok=await onDrive(async(d,valid)=>{await d.connect(verifiedEmail);if(valid())driveStatus('Drive conectado à conta administrativa.')});
+ if(ok&&driveWanted){drivePaused=false;armDrive()}
+}
+$('driveConnect').onclick=()=>void connectDrive();
+$('driveDisconnect').onclick=()=>{
+ if(!admin())return;
+ driveWanted=false;rememberDrive();
+ const last=driveLastAt;stopDrive();driveLastAt=last;renderDrive();
+};
+$('driveSend').onclick=()=>{
+ if(!admin()||!drive?.connected()||driveWork||!confirm('Enviar cópias privadas do estoque e das fotos ao Drive desta conta, sem substituir versões anteriores?'))return;
+ void onDrive(async(d,valid)=>{if(await sendDrive(d,valid,true)&&valid()&&driveWanted){driveFirst=false;rememberDrive();drivePaused=false;driveNext=Date.now()+driveEvery;if(driveTimer===null)driveTimer=setInterval(maybeDrive,15_000)}});
+};
+$('driveVerify').onclick=()=>{if(!admin()||!drive?.connected()||driveWork)return;
+ void onDrive(async(d,valid)=>{const r=await d.verify();if(valid()){driveLastAt=Date.now();rememberDrive();driveStatus('Estoque: '+(r.stock.exact?'atualizado':'cópia anterior válida')+'\nFotos: '+(r.photos.exact?'atualizadas':'cópia anterior válida')+'\nNenhum dado restaurado.')}});
+};
+$('driveAuto').onchange=()=>{
+ if(!admin()||driveWork)return;
+ driveWanted=$('driveAuto').checked;driveFirst=driveWanted&&!driveLastAt;rememberDrive();drivePaused=false;
+ if(!driveWanted){
+  driveFirst=false;if(driveTimer!==null)clearInterval(driveTimer);driveTimer=null;
+  driveStatus('Backup automático desativado.');return;
+ }
+ if(drive?.connected())armDrive();else void connectDrive();
+};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)void maybeDrive()});
+window.addEventListener('online',()=>void maybeDrive());
 window.addEventListener('pagehide',stopDrive);
+window.addEventListener('pageshow',e=>{if(e.persisted&&admin())readDrivePrefs()});
 $('search').oninput=render;$('filter').onchange=render;$('refresh').onclick=task(async()=>{await refresh();if(admin()&&!$('financePanel').hidden)await loadFinance();if(admin()&&!$('shoppingPanel').hidden)await loadShopping()});$('navStock').onclick=()=>openPanel('stockPanel');$('navHistory').onclick=()=>openPanel('historyPanel');$('navBackup').onclick=()=>openPanel('backupPanel');$('logout').onclick=()=>void endSession();
 $('month').value=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit'}).format(new Date());
 // Financial dashboard only uses existing authenticated read endpoints.
@@ -694,7 +804,7 @@ $('prefSave').onclick=()=>{if(!profile?.active||$('preferencesPanel').hidden)ret
  applyPreferences();updateMonitor();$('prefStatus').textContent=P.write(local(),prefKey,prefs)?'Preferências salvas neste dispositivo.':'Preferências aplicadas à sessão; armazenamento local indisponível.';renderPreferences()
 };
 $('prefReset').onclick=()=>{if(!profile?.active||$('preferencesPanel').hidden)return;prefs={...P.defaults};const ok=P.remove(local(),prefKey);applyPreferences();updateMonitor();renderPreferences();$('prefStatus').textContent=ok?'Preferências restauradas.':'Padrões aplicados à sessão; não foi possível remover o armazenamento local.'};
-async function login(r){if(logoutRunning||profile?.active)return;reset();token=r.credential;const n=epoch;try{const d=await call('identity');if(n!==epoch)return;profile=d.profile;verifiedEmail=d.email||null;$('logout').hidden=false;$('profile').textContent=profile?.username||'Conta não vinculada';if(!profile){status('Conta não vinculada. Identificador verificado: '+d.subject+' — informe somente ao administrador.');return}writable=d.operations==='enabled';if((!writable&&d.operations!=='read-only')||!profile.active){status('Conta consultada. Operações ainda bloqueadas ou perfil não autorizado.');return}try{const raw=sessionStorage.getItem(key());pending=raw?JSON.parse(raw):null}catch{pending=null}renderPending();$('locked').hidden=true;$('workspace').hidden=false;$('newProduct').hidden=!writable||!admin();$('openEntry').hidden=!writable||!(admin()||can('compras'));$('scanStart').hidden=!writable;$('scanStop').hidden=!writable;$('scanAdd').hidden=!writable;$('scanCode').disabled=!writable;$('navExport').hidden=!admin();$('navShopping').hidden=!admin();$('navFinance').hidden=!admin();$('navBackup').hidden=!admin();$('navUsers').hidden=!writable||!admin();$('navStock').hidden=!can('estoque');$('history').hidden=!can('historico');$('movementNotices').hidden=!can('historico');$('reports').hidden=!can('relatorios');$('reimbursements').hidden=!(admin()||profile.reimbursable);$('navHistory').hidden=$('history').hidden&&$('reports').hidden&&$('reimbursements').hidden;const k=await P.accountKey(profile.subject);if(n!==epoch)return;prefKey=k;prefs=P.read(local(),prefKey);applyPreferences();$('navPreferences').hidden=false;
+async function login(r){if(logoutRunning||profile?.active)return;reset();token=r.credential;const n=epoch;try{const d=await call('identity');if(n!==epoch)return;profile=d.profile;verifiedEmail=d.email||null;$('logout').hidden=false;$('profile').textContent=profile?.username||'Conta não vinculada';if(!profile){status('Conta não vinculada. Identificador verificado: '+d.subject+' — informe somente ao administrador.');return}writable=d.operations==='enabled';if((!writable&&d.operations!=='read-only')||!profile.active){status('Conta consultada. Operações ainda bloqueadas ou perfil não autorizado.');return}try{const raw=sessionStorage.getItem(key());pending=raw?JSON.parse(raw):null}catch{pending=null}renderPending();$('locked').hidden=true;$('workspace').hidden=false;$('newProduct').hidden=!writable||!admin();$('openEntry').hidden=!writable||!(admin()||can('compras'));$('scanStart').hidden=!writable;$('scanStop').hidden=!writable;$('scanAdd').hidden=!writable;$('scanCode').disabled=!writable;$('navExport').hidden=!admin();$('navShopping').hidden=!admin();$('navFinance').hidden=!admin();$('navBackup').hidden=!admin();$('navUsers').hidden=!writable||!admin();$('navStock').hidden=!can('estoque');$('history').hidden=!can('historico');$('movementNotices').hidden=!can('historico');$('reports').hidden=!can('relatorios');$('reimbursements').hidden=!(admin()||profile.reimbursable);$('navHistory').hidden=$('history').hidden&&$('reports').hidden&&$('reimbursements').hidden;const k=await P.accountKey(profile.subject);if(n!==epoch)return;prefKey=k;prefs=P.read(local(),prefKey);readDrivePrefs();applyPreferences();$('navPreferences').hidden=false;
 const start=P.allowedStart(prefs.start,prefAccess());openPanel(({stock:'stockPanel',history:'historyPanel',finance:'financePanel',shopping:'shoppingPanel'})[start]||'historyPanel');status(writable?'Identidade e acesso confirmados.':'Validação — somente leitura. Entradas e retiradas bloqueadas.');await refresh();if(n!==epoch)return;if(start==='finance')await loadFinance();else if(start==='shopping')await loadShopping();if(n===epoch)updateMonitor()}catch(e){if(n===epoch)status(e.message)}}
 // Presentation preference only; no account or inventory data is stored here.
 applyPreferences();

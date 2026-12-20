@@ -30,7 +30,7 @@ function create({auth,call,digest,validate,approveAccount}){
   }return result;
  })}
  async function verify(){return exclusive(async n=>{const result={};for(const k of ['stock','photos']){guard(n);const prior=await chains[k].prepareRestore(),b=await snapshot(k);guard(n);extendsHistory(k,prior.state,b);result[k]={exact:same(prior.state,b),hash:prior.base.hash}}return result})}
- return {connect:()=>auth.connect({identify:stockDrive.identify,approve:approveAccount}),disconnect:()=>{serial++;auth.disconnect()},connected:()=>!!auth.getAccount(),send,verify};
+ return {connect:(hint=null)=>auth.connect({identify:stockDrive.identify,approve:approveAccount,hint}),disconnect:()=>{serial++;auth.disconnect()},connected:()=>!!auth.getAccount(),send,verify};
 }
 root.EstoqueProductionBackup={create,extendsHistory};
 })(globalThis);
