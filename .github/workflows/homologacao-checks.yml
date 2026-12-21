@@ -77,7 +77,8 @@ jobs:
       - name: Validar build e biblioteca
         run: |
           sh build-pages.sh
-          test "$(find dist/interface/product-images -name '*.jpg' | wc -l)" -eq 62
+          test "$(find dist/interface/product-images -maxdepth 1 -name '*.jpg' | wc -l)" -eq 62
+          test "$(find dist/interface/product-images/sabores-v1 -name '*.jpg' | wc -l)" -eq 9
           test -s dist/interface/index.html
           test -s dist/production/index.html
           test -s dist/production/setup.js

@@ -23,12 +23,19 @@ const products=[
  {id:'p3',name:'Chocolate',category:'COBERTURA',unit:'un',quantity:0,min:2000,ideal:8000,cost:0,active:true,barcode:'789'},
  {id:'p4',name:'Morango',category:'COBERTURA',unit:'un',quantity:10000,min:2000,ideal:8000,cost:15000,active:false,barcode:'987'}
 ];
+const flavorPhotos=[
+ ['Banana Caramelada','banana_caramelada'],['Chocolate Malte','chocolate_malte'],
+ ['Fini Bananinha','fini_bananinha'],['Fini Beijinho','fini_beijinho'],
+ ['Cobertura Tutti Fruti','tutti_frutti'],['Porto Ice','porto_ice'],
+ ['Cobertura Porto Blue Du Porto 1,3 kg','porto_blue'],['Pistache','pistache'],['Framboesa','framboesa']
+];
 const stub="globalThis.google={accounts:{id:{initialize(o){globalThis.__testLogin=o.callback},renderButton(e){const b=document.createElement('button');b.textContent='Entrar teste';b.onclick=()=>globalThis.__testLogin({credential:'fictional-token'});e.append(b)}}}};";
 const checkVisible=async(p,id)=>{await p.locator('#'+id).waitFor({state:'visible'});};
 const checkHidden=async(p,id)=>assert.equal(await p.locator('#'+id).isVisible(),false,id+' deveria estar oculto');
 const openActions=async(p)=>{const menu=p.locator('#stockActions');if(!(await menu.evaluate(e=>e.open)))await menu.locator('summary').click();};
 const checkWidth=async(p)=>assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Rolagem horizontal indevida');
-async function scenario({width,height,role,operations}){
+async function scenario({width,height,role,operations,photosOnly=false}){
+ const catalog=photosOnly?flavorPhotos.map(([name],i)=>({...products[0],id:'sabor-'+i,name,category:'COBERTURA',imageKey:'foto_caramelo'})):products;
  const context=await browser.newContext({viewport:{width,height},colorScheme:'light'}),page=await context.newPage(),errors=[],actions=[],unexpected=[];
  let noticeReads=0,subject='test',pushEnabled=false,pushDevices=[],aliasSupport=false,sharedAliases={},aliasRevision=0;
  page.on('pageerror',e=>errors.push(e.message));
@@ -43,7 +50,7 @@ async function scenario({width,height,role,operations}){
    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
    const {action,input}=req.postDataJSON();actions.push(action);
    assert.equal(req.headers().authorization,'Bearer fictional-token');
-   const data={identity:{profile:{subject,username:'Perfil fictício',role,active:true,reimbursable:true,permissions:{estoque:true}},email:'test@example.invalid',operations},stock:{products,revision:aliasRevision,...(input?.invoiceProtection===true?{invoiceProtection:1}:{}),...(aliasSupport&&input?.invoiceAliases===true&&role==='admin'?{invoiceAliases:sharedAliases}:{})},photoList:{items:[]},users:{users:[]},ownReimbursements:{items:[]}};
+   const data={identity:{profile:{subject,username:'Perfil fictício',role,active:true,reimbursable:true,permissions:{estoque:true}},email:'test@example.invalid',operations},stock:{products:catalog,revision:aliasRevision,...(input?.invoiceProtection===true?{invoiceProtection:1}:{}),...(aliasSupport&&input?.invoiceAliases===true&&role==='admin'?{invoiceAliases:sharedAliases}:{})},photoList:{items:[]},users:{users:[]},ownReimbursements:{items:[]}};
    if(role==='admin'){data.history={moves:input?.month==='2026-09'?[...Array.from({length:28},()=>({date:'2026-09-01',type:'ENTRADA',productId:'p1',actor:'admin',quantity:1000,cost:1200})),{date:'2026-09-02',type:'SAIDA',productId:'p3',actor:'operador',quantity:1000,cost:1599},{date:'2026-09-03',type:'SAIDA',productId:'legacy-id',actor:'operador',quantity:1000,cost:500}]:[]};const totals={purchases:10000,businessConsumption:3000,reimbursableConsumption:2000,personalConsumption:1000,reimbursementsReceived:500,pendingReimbursements:1500,entries:2,exits:3};data.reports={...totals,month:input?.month,scope:'all',newOnly:false,legacy:{...totals,unclassifiedConsumption:1000,otherMovements:0}};}
    if(role==='admin'&&action==='history'&&input?.month===noticeMonth&&noticeReads<4){noticeReads++;const item={date:noticeMonth+'-01',type:'SAIDA',productId:'p1',actor:'admin',quantity:1000,cost:1200};data.history={moves:noticeReads===1?[item]:[item,item,{...item,type:'ENTRADA'}]};}
    if(role==='admin')data.backupRetentionPreview={mode:'preview-only',scanned:12,protected:2,retained:7,candidates:3,totalBytes:12288,retainedBytes:9216,candidateBytes:3072,deleted:0};
@@ -70,6 +77,19 @@ async function scenario({width,height,role,operations}){
   await checkHidden(page,'workspace');
   await page.getByRole('button',{name:'Entrar teste'}).click();
   await page.locator('#catalog .item').first().waitFor();
+  if(photosOnly){
+   assert.equal(await page.locator('#catalog .item').count(),9);
+   for(const [name,file] of flavorPhotos){
+    const img=page.getByAltText(name,{exact:true});
+    await img.scrollIntoViewIfNeeded();
+    assert.match(await img.getAttribute('src'),new RegExp('/sabores-v1/'+file+'[.]jpg$'));
+    await img.evaluate(e=>e.decode());
+    assert.equal(await img.evaluate(e=>e.naturalWidth),520);
+   }
+   assert.ok(actions.every(x=>['identity','stock','photoList','ownReimbursements'].includes(x)),actions.join(', '));
+   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+   await checkWidth(page);return;
+  }
   assert.equal(await page.locator('#catalog .item').count(),4);
   assert.match(await page.locator('#totals').innerText(),/3 produtos ativos/);
   await checkWidth(page);
@@ -398,6 +418,8 @@ async function scenario({width,height,role,operations}){
  }finally{await context.close()}
 }
 try{
+ await scenario({width:1440,height:900,role:'admin',operations:'enabled',photosOnly:true});
+ await scenario({width:390,height:844,role:'admin',operations:'enabled',photosOnly:true});
  await scenario({width:1440,height:900,role:'admin',operations:'enabled'});
  await scenario({width:390,height:844,role:'admin',operations:'enabled'});
  await scenario({width:390,height:844,role:'usuario',operations:'enabled'});
