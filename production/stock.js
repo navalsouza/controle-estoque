@@ -795,10 +795,27 @@ $('pushDisableLocal').onclick=()=>void pushAction(async n=>{
  $('pushDisableLocal').hidden=result.local;$('pushStatus').textContent=result.local?'Dispositivo desativado.':'Revogado no servidor; não foi possível remover a inscrição local.';
  try{await showPushDevices(n)}catch{}
 });
+// Browser preference marker only: the Google credential remains in memory.
+const googleReturnKey='estoque.production.googleReturn.v1';
+let googleReturnRequested=false,googleReturnOpen=false;
+function rememberedGoogle(){try{return local()?.getItem(googleReturnKey)||null}catch{return null}}
+function rememberGoogle(value){try{if(value)local()?.setItem(googleReturnKey,value);else local()?.removeItem(googleReturnKey)}catch{}}
+function closeGooglePrompt(){
+ googleReturnOpen=false;
+ try{window.google?.accounts?.id?.cancel?.()}catch{}
+}
+function tryGoogleReturn(){
+ const google=window.google?.accounts?.id;
+ if(googleReturnRequested||!rememberedGoogle()||!google?.prompt||token||logoutRunning||document.hidden||navigator.onLine===false)return;
+ googleReturnRequested=true;googleReturnOpen=true;
+ try{google.prompt()}catch{googleReturnOpen=false}
+}
 async function endSession(){
  if(logoutRunning)return;
  const credential=token,wasAdmin=!!admin();
- logoutRunning=true;reset();$('google').hidden=true;status('Sessão encerrada.');
+ logoutRunning=true;rememberGoogle(null);closeGooglePrompt();
+ try{window.google?.accounts?.id?.disableAutoSelect?.()}catch{}
+ reset();$('google').hidden=true;status('Sessão encerrada.');
  try{
   const manager=await browserPushManager();
   const revoke=async(action,input)=>{
@@ -819,9 +836,42 @@ $('prefSave').onclick=()=>{if(!profile?.active||$('preferencesPanel').hidden)ret
  applyPreferences();updateMonitor();$('prefStatus').textContent=P.write(local(),prefKey,prefs)?'Preferências salvas neste dispositivo.':'Preferências aplicadas à sessão; armazenamento local indisponível.';renderPreferences()
 };
 $('prefReset').onclick=()=>{if(!profile?.active||$('preferencesPanel').hidden)return;prefs={...P.defaults};const ok=P.remove(local(),prefKey);applyPreferences();updateMonitor();renderPreferences();$('prefStatus').textContent=ok?'Preferências restauradas.':'Padrões aplicados à sessão; não foi possível remover o armazenamento local.'};
-async function login(r){if(logoutRunning||profile?.active)return;reset();token=r.credential;const n=epoch;try{const d=await call('identity');if(n!==epoch)return;profile=d.profile;verifiedEmail=d.email||null;renderDrive();$('logout').hidden=false;$('profile').textContent=profile?.username||'Conta não vinculada';if(!profile){status('Conta não vinculada. Identificador verificado: '+d.subject+' — informe somente ao administrador.');return}writable=d.operations==='enabled';if((!writable&&d.operations!=='read-only')||!profile.active){status('Conta consultada. Operações ainda bloqueadas ou perfil não autorizado.');return}try{const raw=sessionStorage.getItem(key());pending=raw?JSON.parse(raw):null}catch{pending=null}renderPending();$('locked').hidden=true;$('workspace').hidden=false;$('newProduct').hidden=!writable||!admin();$('openEntry').hidden=!writable||!(admin()||can('compras'));$('scanStart').hidden=!writable;$('scanStop').hidden=!writable;$('scanAdd').hidden=!writable;$('scanCode').disabled=!writable;$('navExport').hidden=!admin();$('navShopping').hidden=!admin();$('navFinance').hidden=!admin();$('navBackup').hidden=!admin();$('navUsers').hidden=!writable||!admin();$('navStock').hidden=!can('estoque');$('history').hidden=!can('historico');$('movementNotices').hidden=!can('historico');$('reports').hidden=!can('relatorios');$('reimbursements').hidden=!(admin()||profile.reimbursable);$('navHistory').hidden=$('history').hidden&&$('reports').hidden&&$('reimbursements').hidden;const k=await P.accountKey(profile.subject);if(n!==epoch)return;prefKey=k;prefs=P.read(local(),prefKey);readDrivePrefs();applyPreferences();$('navPreferences').hidden=false;
+async function login(r){
+ if(logoutRunning||profile?.active||!r?.credential)return;
+ const manual=r.state==='estoque-entrar'||['btn','btn_confirm'].includes(r.select_by)||
+  (r.select_by===undefined&&!googleReturnRequested);
+ const saved=manual?null:rememberedGoogle();
+ if(!manual&&(!googleReturnOpen||!saved))return;
+ if(manual)rememberGoogle(null);
+ closeGooglePrompt();
+ reset();token=r.credential;const n=epoch;
+ try{
+  const d=await call('identity');if(n!==epoch)return;
+  const authorized=!!d.profile?.active&&['enabled','read-only'].includes(d.operations);
+  const k=authorized?await P.accountKey(d.profile.subject):null;
+  if(n!==epoch)return;
+  if(!manual&&(!authorized||!k||k!==saved||rememberedGoogle()!==saved)){
+   if(rememberedGoogle()===saved)rememberGoogle(null);
+   reset();status('Não foi possível retomar a conta autorizada. Entre com o botão do Google.');return;
+  }
+  profile=d.profile;verifiedEmail=d.email||null;renderDrive();$('logout').hidden=false;
+  $('profile').textContent=profile?.username||'Conta não vinculada';
+  if(!profile){status('Conta não vinculada. Identificador verificado: '+d.subject+' — informe somente ao administrador.');return}
+  writable=d.operations==='enabled';
+  if(!authorized){status('Conta consultada. Operações ainda bloqueadas ou perfil não autorizado.');return}
+  if(manual)rememberGoogle(k);
+  try{const raw=sessionStorage.getItem(key());pending=raw?JSON.parse(raw):null}catch{pending=null}renderPending();$('locked').hidden=true;$('workspace').hidden=false;$('newProduct').hidden=!writable||!admin();$('openEntry').hidden=!writable||!(admin()||can('compras'));$('scanStart').hidden=!writable;$('scanStop').hidden=!writable;$('scanAdd').hidden=!writable;$('scanCode').disabled=!writable;$('navExport').hidden=!admin();$('navShopping').hidden=!admin();$('navFinance').hidden=!admin();$('navBackup').hidden=!admin();$('navUsers').hidden=!writable||!admin();$('navStock').hidden=!can('estoque');$('history').hidden=!can('historico');$('movementNotices').hidden=!can('historico');$('reports').hidden=!can('relatorios');$('reimbursements').hidden=!(admin()||profile.reimbursable);$('navHistory').hidden=$('history').hidden&&$('reports').hidden&&$('reimbursements').hidden;prefKey=k;prefs=P.read(local(),prefKey);readDrivePrefs();applyPreferences();$('navPreferences').hidden=false;
 const start=P.allowedStart(prefs.start,prefAccess());openPanel(({stock:'stockPanel',history:'historyPanel',finance:'financePanel',shopping:'shoppingPanel'})[start]||'historyPanel');status(writable?'Identidade e acesso confirmados.':'Validação — somente leitura. Entradas e retiradas bloqueadas.');await refresh();if(n!==epoch)return;if(start==='finance')await loadFinance();else if(start==='shopping')await loadShopping();if(n===epoch)updateMonitor()}catch(e){if(n===epoch)status(e.message)}}
 // Presentation preference only; no account or inventory data is stored here.
 applyPreferences();
 themeButton.onclick=()=>{const dark=document.documentElement.dataset.theme!=='dark';if(profile?.active&&prefs.theme!=='device'){prefs={...prefs,theme:dark?'dark':'light'};P.write(local(),prefKey,prefs);if(!$('preferencesPanel').hidden)renderPreferences()}else{try{local()?.setItem(themeKey,dark?'dark':'light')}catch{}}applyTheme(dark)};
-const script=el('script');script.src='https://accounts.google.com/gsi/client';script.async=true;script.onload=()=>{google.accounts.id.initialize({client_id:client,auto_select:false,callback:login});google.accounts.id.renderButton($('google'),{theme:'outline',size:'large',text:'signin_with'});status('Entre com sua conta Google autorizada.')};script.onerror=()=>status('Autenticação Google indisponível.');document.head.append(script);
+const script=el('script');script.src='https://accounts.google.com/gsi/client';script.async=true;
+script.onload=()=>{
+ google.accounts.id.initialize({client_id:client,auto_select:!!rememberedGoogle(),callback:login});
+ google.accounts.id.renderButton($('google'),{theme:'outline',size:'large',text:'signin_with',state:'estoque-entrar',click_listener:closeGooglePrompt});
+ status('Entre com sua conta Google autorizada.');tryGoogleReturn();
+};
+script.onerror=()=>status('Autenticação Google indisponível.');
+window.addEventListener('online',tryGoogleReturn);
+document.addEventListener('visibilitychange',tryGoogleReturn);
+document.head.append(script);
