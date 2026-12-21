@@ -15,3 +15,15 @@ assert.deepEqual(C.totalsByUnit([]),[]);
 console.log('9 verificações de classificação e totais concluídas.');
 
 assert.equal(C.classify(p(2000,2000,2000)),'normal');assert.equal(C.classify(p(2000,4000,2000)),'muito-baixo');assert.equal(C.classify(p(4000,4000,2000)),'normal');assert.equal(C.classify(p(0,0,0)),'faltando');
+
+await import('../interface/product-images.js');
+await import('../interface/product-images-extra.js');
+const images=globalThis.EstoqueImages;
+const chosen=(name,imageKey)=>images.choose({name,imageKey}).src;
+assert.match(chosen('Cobertura Tutti Frutti'),/sabores-v1\/tutti_frutti[.]jpg$/);
+assert.match(chosen('PORTO ICE'),/sabores-v1\/porto_ice[.]jpg$/);
+assert.match(chosen('Outro sabor','foto_fini_banana'),/sabores-v1\/fini_bananinha[.]jpg$/);
+assert.match(chosen('Porto Blue','foto_porto_ice'),/sabores-v1\/porto_blue[.]jpg$/);
+assert.doesNotMatch(chosen('Iogurte com Framboesa'),/sabores-v1/);
+assert.doesNotMatch(chosen('Chocolate','foto_chocolate'),/sabores-v1/);
+assert.equal(images.choose({id:'x',name:'Framboesa'},{productId:'x',verified:true,src:'blob:https://example.invalid/img-1'}).kind,'personalizada');
