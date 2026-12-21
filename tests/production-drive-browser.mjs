@@ -7,7 +7,12 @@ const api='https://controle-estoque-api-producao.cb-souza03.workers.dev/api/stoc
 const glob=resolve('dist');
 const browser=await chromium.launch();
 const stub=`globalThis.google={accounts:{
- id:{initialize(o){window.testLogin=o.callback},renderButton(e){const b=document.createElement('button');b.textContent='Acessar teste';b.onclick=()=>window.testLogin({credential:'fictional-id-token'});e.append(b)},disableAutoSelect(){}},
+ id:{
+  initialize(o){window.testLogin=o.callback;window.testAutoSelect=o.auto_select},
+  renderButton(e,o){const b=document.createElement('button');b.textContent='Acessar teste';b.onclick=()=>window.testLogin({credential:'fictional-id-token',state:o.state,select_by:'btn'});e.append(b)},
+  prompt(){window.returnPrompts=(window.returnPrompts||0)+1;if(sessionStorage.getItem('continuar-ficticio')==='sim')queueMicrotask(()=>window.testLogin({credential:'fictional-id-token',select_by:'fedcm_auto'}))},
+  cancel(){},disableAutoSelect(){window.testAutoSelectDisabled=true}
+ },
  oauth2:{
   hasGrantedAllScopes:()=>true,
   initTokenClient(o){return {requestAccessToken(options){window.oauthRequests=(window.oauthRequests||[]).concat([{hint:o.hint,prompt:options.prompt,scope:o.scope}]);o.callback({access_token:'fictional-drive-token',expires_in:3600})}}}
@@ -126,6 +131,22 @@ try{
  await p.reload();await login();
  assert.equal(await p.locator('#navBackup').isVisible(),false);
  assert.equal(await top.isVisible(),false);
+ // Only a verified browser tries Google again; Drive stays separate.
+ await p.evaluate(()=>sessionStorage.setItem('continuar-ficticio','sim'));
+ await p.reload();await p.locator('#workspace').waitFor();
+ assert.equal(await p.evaluate(()=>window.returnPrompts),1);
+ assert.equal(await p.evaluate(()=>window.oauthRequests?.length??0),0);
+ assert.equal(await p.evaluate(()=>Object.values(localStorage).some(v=>v.includes('fictional-id-token'))),false);
+ subject='wrong-returning-user';
+ await p.reload();await p.locator('#status').filter({hasText:'Não foi possível retomar a conta autorizada'}).waitFor();
+ assert.equal(await p.locator('#workspace').isVisible(),false);
+ assert.equal(await p.evaluate(()=>window.returnPrompts),1);
+ await login();
+ await p.locator('#logout').click();
+ await p.waitForFunction(()=>window.testAutoSelectDisabled===true);
+ await p.reload();await p.getByRole('button',{name:'Acessar teste'}).waitFor();
+ assert.equal(await p.evaluate(()=>window.returnPrompts??0),0);
+ assert.equal(await p.locator('#workspace').isVisible(),false);
  assert.deepEqual(unexpected,[]);
  console.log('Ativação, reconexão, cópia inicial, deduplicação, pausa, conta e permissões conferidas com dados fictícios.');
 }finally{await cl.close();await browser.close()}
